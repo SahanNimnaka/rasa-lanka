@@ -20,12 +20,15 @@ class Ingredient extends Model
         'name',
         'ingredient_key',
         'description',
+        'is_detectable',
+        'model_class_label',
     ];
 
     protected function casts(): array
     {
         return [
             'id' => 'integer',
+            'is_detectable' => 'boolean',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];

@@ -24,6 +24,8 @@ class IngredientResource extends JsonResource
             'name' => $this->name,
             'ingredient_key' => $this->ingredient_key,
             'description' => $this->description,
+            'is_detectable' => (bool) $this->is_detectable,
+            'model_class_label' => $this->model_class_label,
             'categories' => IngredientCategoryResource::collection($this->whenLoaded('ingredientCategories')),
             'recipes_count' => $this->whenCounted('recipes'),
         ];
