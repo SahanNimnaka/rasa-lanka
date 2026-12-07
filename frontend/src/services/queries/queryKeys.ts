@@ -117,6 +117,17 @@ export const queryKeys = {
       [...queryKeys.recipeHistory.lists(), normalizeParams(params)] as const,
   },
 
+  recommendations: {
+    all: () => [...queryKeys.all, 'recommendations'] as const,
+    lists: () => [...queryKeys.recommendations.all(), 'list'] as const,
+    /** Ingredient ids must already be sorted; userId is null for guests. */
+    list: (ingredientIds: readonly number[], userId: number | null) =>
+      [
+        ...queryKeys.recommendations.lists(),
+        { ingredientIds: [...ingredientIds], userId },
+      ] as const,
+  },
+
   ingredients: {
     all: () => [...queryKeys.all, 'ingredients'] as const,
     lists: () => [...queryKeys.ingredients.all(), 'list'] as const,

@@ -9,15 +9,8 @@ import { Button } from '../../components/ui/Button'
 import { LoadingIndicator } from '../../components/ui/LoadingIndicator'
 import { useCookingFlow } from '../../context/cookingFlowStore'
 import { useNavigateBack } from '../../hooks/useNavigateBack'
-import {
-  useRecipeDetails,
-  useRecipes,
-  useToggleSavedRecipe,
-} from '../../hooks/queries'
-import {
-  createApiRecommendationCandidates,
-  type ApiRecommendationCandidate,
-} from '../../services/apiRecommendationAdapter'
+import { useRecommendations, useToggleSavedRecipe } from '../../hooks/queries'
+import type { RecommendationViewModel } from '../../services/mappers/recommendationMappers'
 import {
   DEFAULT_RECIPE_FILTERS,
   DEFAULT_SORT_OPTION,
@@ -44,11 +37,19 @@ const SORT_OPTIONS: Array<{
   { value: 'name', label: 'Name (A–Z)' },
 ]
 
-function candidateMeta(candidate: ApiRecommendationCandidate): string | null {
-  const parts = [recipeMetaLabel(candidate.summary)]
-  if (candidate.matchedIngredientNames.length > 0) {
-    const count = candidate.matchedIngredientNames.length
+function recommendationMeta(item: RecommendationViewModel): string | null {
+  const parts = [recipeMetaLabel(item.summary)]
+  const count = item.matchedIngredients.length
+  if (count > 0) {
     parts.push(`${count} matching ingredient${count === 1 ? '' : 's'}`)
+  }
+  // Main ingredients the user has not added yet, such as fish, which the
+  // camera cannot detect and must be suggested.
+  const missingMain = item.missingIngredients
+    .filter((ingredient) => ingredient.isMainIngredient)
+    .map((ingredient) => ingredient.name)
+  if (missingMain.length > 0) {
+    parts.push(`Also needs ${missingMain.join(', ')}`)
   }
   return parts.filter(Boolean).join(' · ') || null
 }
@@ -72,44 +73,30 @@ export function RecipeRecommendationsScreen() {
   )
   const [showFilters, setShowFilters] = useState(false)
 
-  // IDs and quantities stay in the cooking flow for details/cooking screens.
-  // The existing deterministic overlap formula intentionally uses names only.
-  const selectedIngredients = flow.ingredients
-  const selectedIngredientNames = useMemo(
-    () => selectedIngredients.map((ingredient) => ingredient.name),
-    [selectedIngredients],
+  const ingredientIds = useMemo(
+    () => flow.ingredients.map((ingredient) => ingredient.id),
+    [flow.ingredients],
   )
-
-  const recipesQuery = useRecipes({ page: 1, per_page: 50, sort: 'name' })
-  const summaries = useMemo(
-    () => recipesQuery.data?.data ?? [],
-    [recipesQuery.data],
-  )
-  const detailsQuery = useRecipeDetails(summaries.map((recipe) => recipe.id))
-
-  const candidates = useMemo(
-    () =>
-      createApiRecommendationCandidates(
-        summaries,
-        detailsQuery.data,
-        selectedIngredientNames,
-      ),
-    [detailsQuery.data, selectedIngredientNames, summaries],
-  )
+  const recommendationsQuery = useRecommendations(ingredientIds)
+  const canGiveFeedback = recommendationsQuery.data?.canGiveFeedback ?? false
 
   const recipes = useMemo(
     () =>
-      getRecommendedRecipes(candidates, {
+      getRecommendedRecipes(recommendationsQuery.data?.recommendations ?? [], {
         servings,
         sort,
         filters,
       }),
-    [candidates, filters, servings, sort],
+    [filters, recommendationsQuery.data, servings, sort],
   )
 
-  function handleSelectRecipe(recipeId: string) {
+  function handleSelectRecipe(recipe: RecommendationViewModel) {
+    const recipeId = recipe.id
     flow.setServings(servings)
     flow.selectRecipe(recipeId)
+    if (canGiveFeedback) {
+      flow.rememberRecommendation(recipeId, recipe.recommendationId)
+    }
     navigate(`/recipes/${recipeId}`, {
       state: { recipeId, servings },
     })
@@ -131,11 +118,10 @@ export function RecipeRecommendationsScreen() {
           Recipes for {servings} {servings === 1 ? 'person' : 'people'}
         </p>
         <p className="glass-panel mt-3 rounded-xl px-3 py-2 text-xs leading-5 text-muted">
-          Ingredient overlap is calculated locally from Laravel recipe data.
-          Ratings and images are not provided. These are not AI-generated
-          recommendations.
-          {detailsQuery.isError
-            ? ' Ingredient overlap could not be loaded for some recipes.'
+          Recipes are ranked by how much of each recipe your ingredients cover,
+          with main ingredients counting the most.
+          {canGiveFeedback
+            ? ' You can rate a recommendation after you cook it.'
             : ''}
         </p>
 
@@ -166,11 +152,6 @@ export function RecipeRecommendationsScreen() {
 
           <div className="min-w-0">
             <div className="flex items-center justify-end gap-3">
-              {detailsQuery.isFetching && (
-                <span className="text-[11px] text-muted">
-                  Checking ingredient overlap...
-                </span>
-              )}
               <label className="flex items-center gap-2 text-xs text-muted">
                 <span>Sort:</span>
                 <select
@@ -190,26 +171,49 @@ export function RecipeRecommendationsScreen() {
               </label>
             </div>
 
-            {recipesQuery.isPending ? (
-              <div className="mt-8">
-                <LoadingIndicator label="Loading recipe catalogue..." />
+            {ingredientIds.length === 0 ? (
+              <div className="mt-8 rounded-card border border-dashed border-forest-green/20 p-6 text-center">
+                <h2 className="text-base font-bold">No ingredients yet</h2>
+                <p className="mt-2 text-sm text-muted">
+                  Scan or add the ingredients you have to get recipe
+                  recommendations.
+                </p>
+                <Button
+                  className="mt-4"
+                  onClick={() => navigate('/ingredients/camera')}
+                  size="sm"
+                >
+                  Add ingredients
+                </Button>
               </div>
-            ) : recipesQuery.isError ? (
+            ) : recommendationsQuery.isPending ? (
+              <div className="mt-8">
+                <LoadingIndicator label="Finding recipes for your ingredients..." />
+              </div>
+            ) : recommendationsQuery.isError ? (
               <div className="mt-8 rounded-card border border-chilli-red/20 bg-white/70 p-6 text-center">
                 <h2 className="text-base font-bold">
-                  Recipe catalogue unavailable.
+                  Recommendations unavailable.
                 </h2>
                 <p className="mt-2 text-sm text-muted">
-                  {recipesQuery.error?.message ??
+                  {recommendationsQuery.error?.message ??
                     'The recipe service is temporarily unavailable.'}
                 </p>
                 <Button
                   className="mt-4"
-                  onClick={() => void recipesQuery.refetch()}
+                  onClick={() => void recommendationsQuery.refetch()}
                   size="sm"
                 >
                   Try again
                 </Button>
+              </div>
+            ) : recommendationsQuery.data.recommendations.length === 0 ? (
+              <div className="mt-8 rounded-card border border-dashed border-forest-green/20 p-6 text-center">
+                <h2 className="text-base font-bold">No recipes found</h2>
+                <p className="mt-2 text-sm text-muted">
+                  None of our recipes use these ingredients yet. Try adding
+                  another ingredient.
+                </p>
               </div>
             ) : recipes.length === 0 ? (
               <div className="mt-8 rounded-card border border-dashed border-forest-green/20 p-6 text-center">
@@ -234,9 +238,10 @@ export function RecipeRecommendationsScreen() {
                     )}
                     isFavorite={flow.favoriteRecipeIds.includes(recipe.id)}
                     key={recipe.id}
-                    meta={candidateMeta(recipe)}
+                    matchPercent={recipe.matchPercent}
+                    meta={recommendationMeta(recipe)}
                     name={recipe.summary.name}
-                    onSelect={() => handleSelectRecipe(recipe.id)}
+                    onSelect={() => handleSelectRecipe(recipe)}
                     onToggleFavorite={() => void toggleSavedRecipe(recipe.id)}
                   />
                 ))}
