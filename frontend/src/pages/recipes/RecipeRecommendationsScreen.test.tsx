@@ -13,20 +13,14 @@ import {
   makeAxiosResponse,
   setApiAdapter,
 } from '../../test/queryTestUtils'
-import {
-  ingredientDto,
-  paginatedEnvelope,
-  recipeDetailDto,
-  recipeSummaryDto,
-} from '../../test/queryFixtures'
-import type { RecipeDetailDto } from '../../types/apiRecipes'
+import { recipeSummaryDto } from '../../test/queryFixtures'
+import type {
+  RecommendationDto,
+  RecommendationIngredientDto,
+} from '../../types/apiRecommendations'
 import { RecipeRecommendationsScreen } from './RecipeRecommendationsScreen'
 
-function apiSummary(
-  id: number,
-  name: string,
-  totalTime = 20,
-) {
+function apiSummary(id: number, name: string, totalTime = 20) {
   return {
     ...recipeSummaryDto,
     id,
@@ -35,30 +29,36 @@ function apiSummary(
   }
 }
 
-function apiDetail(
+function ingredient(
   id: number,
   name: string,
-  ingredientNames: string[],
-): RecipeDetailDto {
-  const baseIngredient = recipeDetailDto.recipe_ingredients[0]
+  overrides: Partial<RecommendationIngredientDto> = {},
+): RecommendationIngredientDto {
   return {
-    ...recipeDetailDto,
     id,
     name,
-    recipe_ingredients: ingredientNames.map((ingredientName, index) => ({
-      ...baseIngredient,
-      id: 1000 + id * 10 + index,
-      recipe_id: id,
-      original_ingredient_name: ingredientName,
-      ingredient: {
-        ...ingredientDto,
-        id: 2000 + id * 10 + index,
-        name: ingredientName,
-      },
-    })),
-    instructions: [],
-    recipe_sources: [],
-    data_quality_issues: [],
+    is_main_ingredient: false,
+    is_detectable: false,
+    ...overrides,
+  }
+}
+
+function recommendation(
+  id: number,
+  rank: number,
+  recipe: ReturnType<typeof apiSummary>,
+  matchPercent: number,
+  matched: RecommendationIngredientDto[],
+  missing: RecommendationIngredientDto[] = [],
+): RecommendationDto {
+  return {
+    id,
+    rank,
+    score: matchPercent / 100,
+    match_percent: matchPercent,
+    matched_ingredients: matched,
+    missing_ingredients: missing,
+    recipe,
   }
 }
 
@@ -67,7 +67,14 @@ function FlowProbe() {
   const ingredients = flow.ingredients
     .map((item) => `${item.id}:${item.name}:${item.quantity} ${item.unit}`)
     .join(', ')
-  return <div data-testid="flow-probe">{`${ingredients} | ${flow.servings}`}</div>
+  const recommendations = Object.entries(flow.recommendationIds)
+    .map(([recipeId, recommendationId]) => `${recipeId}=${recommendationId}`)
+    .join(',')
+  return (
+    <div data-testid="flow-probe">
+      {`${ingredients} | ${flow.servings} | ${recommendations}`}
+    </div>
+  )
 }
 
 function RecipeDestination() {
@@ -121,35 +128,61 @@ function seedFlow() {
   )
 }
 
-function mockRecommendationApi() {
-  const summaries = [
-    apiSummary(12, 'Partial Match Curry', 20),
-    apiSummary(11, 'Full Match Curry', 25),
-    apiSummary(13, 'Slow Curry', 45),
-  ]
-  const details = new Map<number, RecipeDetailDto>([
-    [
-      11,
-      apiDetail(11, 'Full Match Curry', ['Red lentils', 'Coconut']),
-    ],
-    [12, apiDetail(12, 'Partial Match Curry', ['Red lentils', 'Pepper'])],
-    [13, apiDetail(13, 'Slow Curry', ['Red lentils'])],
-  ])
+const lentils = ingredient(81, 'Red lentils', {
+  is_main_ingredient: true,
+  is_detectable: true,
+})
+const coconut = ingredient(82, 'Coconut')
+
+function mockRecommendationApi({ canGiveFeedback = true } = {}) {
+  const requests: unknown[] = []
 
   setApiAdapter(async (config) => {
-    if (config.url === '/recipes') {
-      return makeAxiosResponse(config, paginatedEnvelope(summaries))
+    if (config.url === '/recommendations' && config.method === 'post') {
+      requests.push(JSON.parse(String(config.data)))
+      return makeAxiosResponse(
+        config,
+        {
+          success: true,
+          data: {
+            ingredient_ids: [81, 82],
+            detection_id: null,
+            can_give_feedback: canGiveFeedback,
+            recommendations: [
+              recommendation(
+                501,
+                1,
+                apiSummary(11, 'Full Match Curry', 25),
+                100,
+                [lentils, coconut],
+              ),
+              recommendation(
+                502,
+                2,
+                apiSummary(12, 'Partial Match Curry', 20),
+                57,
+                [lentils],
+                [ingredient(83, 'Pepper')],
+              ),
+              recommendation(
+                503,
+                3,
+                apiSummary(13, 'Fish Curry', 45),
+                20,
+                [coconut],
+                [ingredient(90, 'Fish', { is_main_ingredient: true })],
+              ),
+            ],
+          },
+          meta: { api_version: 'v1' },
+        },
+        201,
+      )
     }
-    const match = /^\/recipes\/(\d+)$/.exec(config.url ?? '')
-    if (match) {
-      const detail = details.get(Number(match[1]))
-      if (detail) {
-        return makeAxiosResponse(config, { success: true, data: detail, meta: { api_version: 'v1' } })
-      }
-      throw makeAxiosError(config, 404, 'NOT_FOUND', 'Recipe not found')
-    }
-    throw new Error(`Unexpected request: ${config.url}`)
+    throw new Error(`Unexpected request: ${config.method} ${config.url}`)
   })
+
+  return requests
 }
 
 describe('RecipeRecommendationsScreen', () => {
@@ -158,26 +191,19 @@ describe('RecipeRecommendationsScreen', () => {
     seedFlow()
   })
 
-  it('uses Laravel recipe data without mock percentages or ratings', async () => {
-    mockRecommendationApi()
+  it('asks the server for recommendations using the selected ingredient ids', async () => {
+    const requests = mockRecommendationApi()
 
     renderScreen()
 
     expect(await screen.findByText('Full Match Curry')).toBeInTheDocument()
-    expect(screen.getByText('Partial Match Curry')).toBeInTheDocument()
-    expect(screen.getByText('Slow Curry')).toBeInTheDocument()
-    expect(screen.queryByText('90%')).not.toBeInTheDocument()
-    expect(screen.queryByText('75%')).not.toBeInTheDocument()
-    expect(screen.queryByText('4.8')).not.toBeInTheDocument()
-    expect(
-      screen.getByText(/not AI-generated recommendations/),
-    ).toBeInTheDocument()
+    expect(requests).toEqual([{ ingredient_ids: [81, 82] }])
     expect(screen.getByTestId('flow-probe')).toHaveTextContent(
       '81:Red lentils:200 g, 82:Coconut:1 cup | 4',
     )
   })
 
-  it('ranks by locally derived ingredient overlap from API details', async () => {
+  it('keeps the server ranking and shows the match percentage', async () => {
     mockRecommendationApi()
 
     renderScreen()
@@ -186,9 +212,24 @@ describe('RecipeRecommendationsScreen', () => {
       const headings = screen
         .getAllByRole('heading', { level: 3 })
         .map((item) => item.textContent)
-      expect(headings[0]).toBe('Full Match Curry')
+      expect(headings).toEqual([
+        'Full Match Curry',
+        'Partial Match Curry',
+        'Fish Curry',
+      ])
     })
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(screen.getByText('57%')).toBeInTheDocument()
     expect(screen.getByText(/2 matching ingredients/)).toBeInTheDocument()
+  })
+
+  it('suggests a missing main ingredient the camera cannot detect', async () => {
+    mockRecommendationApi()
+
+    renderScreen()
+
+    expect(await screen.findByText(/Also needs Fish/)).toBeInTheDocument()
+    expect(screen.queryByText(/Also needs Pepper/)).not.toBeInTheDocument()
   })
 
   it('keeps filtering and sorting behavior with API candidates', async () => {
@@ -203,10 +244,10 @@ describe('RecipeRecommendationsScreen', () => {
 
     expect(screen.getByText('Full Match Curry')).toBeInTheDocument()
     expect(screen.getByText('Partial Match Curry')).toBeInTheDocument()
-    expect(screen.queryByText('Slow Curry')).not.toBeInTheDocument()
+    expect(screen.queryByText('Fish Curry')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }))
-    expect(screen.getByText('Slow Curry')).toBeInTheDocument()
+    expect(screen.getByText('Fish Curry')).toBeInTheDocument()
 
     await user.selectOptions(
       screen.getByRole('combobox', { name: 'Sort recipes' }),
@@ -215,7 +256,7 @@ describe('RecipeRecommendationsScreen', () => {
     const headings = screen
       .getAllByRole('heading', { level: 3 })
       .map((item) => item.textContent)
-    expect(headings[0]).toBe('Full Match Curry')
+    expect(headings[0]).toBe('Fish Curry')
   })
 
   it('navigates with backend IDs and preserves favourites and servings', async () => {
@@ -237,13 +278,30 @@ describe('RecipeRecommendationsScreen', () => {
     ).toHaveAttribute('aria-pressed', 'true')
 
     await user.click(
-      screen.getByRole('button', { name: /^Full Match Curry/ }),
+      screen.getByRole('button', {
+        name: /^100%ingredient match Full Match Curry/,
+      }),
     )
-    expect(screen.getByTestId('flow-probe')).toHaveTextContent('| 4')
+    expect(screen.getByTestId('flow-probe')).toHaveTextContent('| 4 | 11=501')
     expect(screen.getByText('Recipe destination 11')).toBeInTheDocument()
   })
 
-  it('shows an error state when the catalogue request fails', async () => {
+  it('does not keep the recommendation for guests, who cannot rate it', async () => {
+    mockRecommendationApi({ canGiveFeedback: false })
+    const user = userEvent.setup()
+
+    renderScreen()
+    await user.click(
+      await screen.findByRole('button', {
+        name: /^100%ingredient match Full Match Curry/,
+      }),
+    )
+
+    expect(screen.getByText('Recipe destination 11')).toBeInTheDocument()
+    expect(screen.getByTestId('flow-probe').textContent).toMatch(/\| 4 \| $/)
+  })
+
+  it('shows an error state when the recommendation request fails', async () => {
     setApiAdapter(async (config) => {
       throw makeAxiosError(config, 500, 'SERVER_ERROR', 'Backend unavailable')
     })
@@ -251,29 +309,45 @@ describe('RecipeRecommendationsScreen', () => {
     renderScreen()
 
     expect(
-      await screen.findByText('Recipe catalogue unavailable.'),
+      await screen.findByText('Recommendations unavailable.'),
     ).toBeInTheDocument()
     expect(screen.getByText('Backend unavailable')).toBeInTheDocument()
   })
 
-  it('still renders summaries when detail data is missing', async () => {
+  it('says so when no recipe uses the ingredients', async () => {
+    setApiAdapter(async (config) =>
+      makeAxiosResponse(
+        config,
+        {
+          success: true,
+          data: {
+            ingredient_ids: [81, 82],
+            detection_id: null,
+            can_give_feedback: true,
+            recommendations: [],
+          },
+          meta: { api_version: 'v1' },
+        },
+        201,
+      ),
+    )
+
+    renderScreen()
+
+    expect(await screen.findByText('No recipes found')).toBeInTheDocument()
+  })
+
+  it('asks for ingredients first and makes no request without them', async () => {
+    sessionStorage.clear()
     setApiAdapter(async (config) => {
-      if (config.url === '/recipes') {
-        return makeAxiosResponse(
-          config,
-          paginatedEnvelope([apiSummary(99, 'Detail Missing Recipe')]),
-        )
-      }
-      throw makeAxiosError(config, 404, 'NOT_FOUND', 'Recipe not found')
+      throw new Error(`Unexpected request: ${config.url}`)
     })
 
     renderScreen()
 
+    expect(await screen.findByText('No ingredients yet')).toBeInTheDocument()
     expect(
-      await screen.findByText('Detail Missing Recipe'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(/Ingredient overlap could not be loaded/),
+      screen.getByRole('button', { name: 'Add ingredients' }),
     ).toBeInTheDocument()
   })
 })

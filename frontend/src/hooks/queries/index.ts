@@ -12,3 +12,7 @@ export {
   useUnsaveRecipe,
 } from './useSavedRecipes'
 export { useToggleSavedRecipe } from './useToggleSavedRecipe'
+export {
+  useRecommendationFeedback,
+  useRecommendations,
+} from './useRecommendations'

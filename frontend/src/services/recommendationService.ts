@@ -13,8 +13,8 @@ export interface RecommendationOptions {
 }
 
 /**
- * The local ranking only needs these fields. API-backed candidates can supply
- * them without fabricating the rest of the legacy mock `Recipe` shape.
+ * The fields the sort and filter controls need. Server recommendations
+ * supply them without fabricating the rest of the legacy mock `Recipe` shape.
  */
 export interface RecommendationCandidate {
   id: string
@@ -22,6 +22,8 @@ export interface RecommendationCandidate {
   durationMinutes: number | null
   rating?: number | null
   matchPercent?: number | null
+  /** Position the server ranked this recipe at (1 is best). */
+  rank?: number | null
 }
 
 export const DEFAULT_SORT_OPTION: RecipeSortOption = 'best-match'
@@ -55,13 +57,17 @@ function compareRecipes<T extends RecommendationCandidate>(
       return (a, b) => a.name.localeCompare(b.name)
     case 'best-match':
     default:
-      return (a, b) => scoreOf(b) - scoreOf(a)
+      // The server already ranked the list; keep its order when it has one.
+      return (a, b) =>
+        a.rank != null && b.rank != null
+          ? a.rank - b.rank
+          : scoreOf(b) - scoreOf(a)
   }
 }
 
 /**
- * Recommendation ranking remains local and deterministic. It sorts and filters
- * the supplied candidate catalogue; no backend recommendation endpoint is used.
+ * Applies the user's sort and filter choices to recommendations the server
+ * has already ranked. It does not score recipes itself.
  */
 export function getRecommendedRecipes<T extends RecommendationCandidate>(
   recipes: T[],

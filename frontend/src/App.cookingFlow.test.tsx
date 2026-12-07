@@ -59,6 +59,7 @@ describe('Screens 11–15 cooking flow', () => {
   })
 
   it('preserves catalogued quantities and servings across the flow and browser history', async () => {
+    const recommendationRequests: unknown[] = []
     setApiAdapter(async (config) => {
       const url = config.url ?? ''
       if (url === '/ingredients') {
@@ -84,6 +85,41 @@ describe('Screens 11–15 cooking flow', () => {
               total_time_minutes: 25,
             },
           ]),
+        )
+      }
+      if (url === '/recommendations' && config.method === 'post') {
+        recommendationRequests.push(JSON.parse(String(config.data)))
+        return makeAxiosResponse(
+          config,
+          itemEnvelope({
+            ingredient_ids: [81],
+            detection_id: null,
+            can_give_feedback: true,
+            recommendations: [
+              {
+                id: 501,
+                rank: 1,
+                score: 0.6,
+                match_percent: 60,
+                matched_ingredients: [
+                  {
+                    id: 81,
+                    name: 'Red lentils (masoor dhal)',
+                    is_main_ingredient: true,
+                    is_detectable: true,
+                  },
+                ],
+                missing_ingredients: [],
+                recipe: {
+                  ...recipeSummaryDto,
+                  id: 11,
+                  name: 'Dhal Curry',
+                  total_time_minutes: 25,
+                },
+              },
+            ],
+          }),
+          201,
         )
       }
       if (url === '/recipes/11') {
@@ -161,7 +197,12 @@ describe('Screens 11–15 cooking flow', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Recipes for 3 people')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^Dhal Curry/ }))
+    await user.click(
+      await screen.findByRole('button', {
+        name: /ingredient match Dhal Curry/,
+      }),
+    )
+    expect(recommendationRequests).toEqual([{ ingredient_ids: [81] }])
     expect(
       await screen.findByRole('button', { name: 'Start Cooking' }),
     ).toBeInTheDocument()

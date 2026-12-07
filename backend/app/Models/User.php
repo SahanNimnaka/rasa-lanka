@@ -22,17 +22,7 @@ class User extends Authenticatable
 
     protected $keyType = 'int';
 
-    public const ROLE_ANNOTATOR = 'annotator';
-
-    public const ROLE_REVIEWER = 'reviewer';
-
-    public const ROLE_RESEARCH_ADMIN = 'research_admin';
-
-    public const ANNOTATION_ROLES = [
-        self::ROLE_ANNOTATOR,
-        self::ROLE_REVIEWER,
-        self::ROLE_RESEARCH_ADMIN,
-    ];
+    public const ROLE_ADMIN = 'admin';
 
     /**
      * The attributes that are mass assignable.
@@ -67,27 +57,25 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'role' => 'string',
+            'is_active' => 'boolean',
+            'disabled_at' => 'datetime',
         ];
     }
 
-    public function hasAnnotationRole(): bool
+    public function isAdmin(): bool
     {
-        return in_array($this->role, self::ANNOTATION_ROLES, true);
+        return $this->role === self::ROLE_ADMIN;
     }
 
-    public function hasAnyAnnotationRole(array $roles): bool
+    public function isActive(): bool
     {
-        return $this->hasAnnotationRole() && in_array($this->role, $roles, true);
+        // A freshly created model has no is_active value until it is reloaded; the column defaults to true.
+        return $this->is_active !== false;
     }
 
-    public function isResearchAdmin(): bool
+    public function detections(): HasMany
     {
-        return $this->role === self::ROLE_RESEARCH_ADMIN;
-    }
-
-    public function isReviewer(): bool
-    {
-        return $this->hasAnyAnnotationRole([self::ROLE_REVIEWER, self::ROLE_RESEARCH_ADMIN]);
+        return $this->hasMany(Detection::class);
     }
 
     public function savedRecipes(): HasMany

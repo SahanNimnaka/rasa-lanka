@@ -252,10 +252,10 @@ class ApiAuthenticationTest extends TestCase
         );
     }
 
-    public function test_public_registration_cannot_assign_research_admin_role(): void
+    public function test_public_registration_cannot_assign_admin_role(): void
     {
         $response = $this->registerUser([
-            'role' => User::ROLE_RESEARCH_ADMIN,
+            'role' => User::ROLE_ADMIN,
             'is_admin' => true,
         ]);
 
@@ -265,7 +265,7 @@ class ApiAuthenticationTest extends TestCase
 
         $user = User::query()->where('email', 'user@example.com')->firstOrFail();
         $this->assertNull($user->role);
-        $this->assertFalse($user->isResearchAdmin());
+        $this->assertFalse($user->isAdmin());
         $this->assertArrayNotHasKey('role', $response->json('data'));
     }
 

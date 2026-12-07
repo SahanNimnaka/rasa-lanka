@@ -136,6 +136,23 @@ export function CookingFlowProvider({ children }: { children: ReactNode }) {
     }))
   }, [])
 
+  const rememberRecommendation = useCallback(
+    (recipeId: string, recommendationId: string) => {
+      setState((current) =>
+        current.recommendationIds[recipeId] === recommendationId
+          ? current
+          : {
+              ...current,
+              recommendationIds: {
+                ...current.recommendationIds,
+                [recipeId]: recommendationId,
+              },
+            },
+      )
+    },
+    [],
+  )
+
   const value = useMemo<CookingFlowContextValue>(
     () => ({
       ...state,
@@ -145,6 +162,7 @@ export function CookingFlowProvider({ children }: { children: ReactNode }) {
       selectRecipe,
       toggleFavorite,
       setStepIndex,
+      rememberRecommendation,
     }),
     [
       state,
@@ -154,6 +172,7 @@ export function CookingFlowProvider({ children }: { children: ReactNode }) {
       selectRecipe,
       toggleFavorite,
       setStepIndex,
+      rememberRecommendation,
     ],
   )
 

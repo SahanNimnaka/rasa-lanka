@@ -14,6 +14,16 @@ import { AuthProvider } from './context/AuthProvider'
 import { CookingFlowProvider } from './context/CookingFlowContext'
 import { AuthContext } from './context/authStore'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
+import { AdminLayout } from './components/admin/AdminLayout'
+import { AdminRoute } from './components/admin/AdminRoute'
+import { AdminFeedbackPage } from './pages/admin/AdminFeedbackPage'
+import { AdminIngredientFormPage } from './pages/admin/AdminIngredientFormPage'
+import { AdminIngredientsPage } from './pages/admin/AdminIngredientsPage'
+import { AdminOverviewPage } from './pages/admin/AdminOverviewPage'
+import { AdminPredictionsPage } from './pages/admin/AdminPredictionsPage'
+import { AdminRecipeFormPage } from './pages/admin/AdminRecipeFormPage'
+import { AdminRecipesPage } from './pages/admin/AdminRecipesPage'
+import { AdminUsersPage } from './pages/admin/AdminUsersPage'
 import { CookingGuidanceScreen } from './pages/cooking/CookingGuidanceScreen'
 import { CookingInstructionsScreen } from './pages/cooking/CookingInstructionsScreen'
 import { OnboardingScreen } from './pages/onboarding/OnboardingScreen'
@@ -210,6 +220,32 @@ function AppRouteViews() {
         }
         path="/forgot-password"
       />
+
+      <Route
+        element={
+          <AdminRoute>
+            <AdminLayout />
+          </AdminRoute>
+        }
+        path="/admin"
+      >
+        <Route element={<AdminOverviewPage />} index />
+        <Route element={<AdminRecipesPage />} path="recipes" />
+        <Route element={<AdminRecipeFormPage />} path="recipes/new" />
+        <Route
+          element={<AdminRecipeFormPage />}
+          path="recipes/:recipeId/edit"
+        />
+        <Route element={<AdminIngredientsPage />} path="ingredients" />
+        <Route element={<AdminIngredientFormPage />} path="ingredients/new" />
+        <Route
+          element={<AdminIngredientFormPage />}
+          path="ingredients/:ingredientId/edit"
+        />
+        <Route element={<AdminPredictionsPage />} path="predictions" />
+        <Route element={<AdminFeedbackPage />} path="feedback" />
+        <Route element={<AdminUsersPage />} path="users" />
+      </Route>
 
       <Route element={<Navigate replace to="/" />} path="*" />
     </Routes>

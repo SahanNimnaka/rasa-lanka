@@ -20,12 +20,18 @@ class Ingredient extends Model
         'name',
         'ingredient_key',
         'description',
+        'is_detectable',
+        'model_class_label',
+        'name_si',
+        'name_ta',
+        'image_path',
     ];
 
     protected function casts(): array
     {
         return [
             'id' => 'integer',
+            'is_detectable' => 'boolean',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
         ];
@@ -81,5 +87,10 @@ class Ingredient extends Model
     public function dataQualityIssues(): HasMany
     {
         return $this->hasMany(DataQualityIssue::class);
+    }
+
+    public function detectionItems(): HasMany
+    {
+        return $this->hasMany(DetectionItem::class);
     }
 }

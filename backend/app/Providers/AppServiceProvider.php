@@ -2,11 +2,11 @@
 
 namespace App\Providers;
 
-use App\Policies\AnnotationPolicy;
+use App\Models\DetectionItem;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -34,10 +34,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(3)->by($request->ip());
         });
 
-        Gate::define('annotation.access', [AnnotationPolicy::class, 'access']);
-        Gate::define('annotation.validate', [AnnotationPolicy::class, 'validate']);
-        Gate::define('annotation.approve', [AnnotationPolicy::class, 'approve']);
-        Gate::define('annotation.export-canonical', [AnnotationPolicy::class, 'exportCanonical']);
-        Gate::define('annotation.reconcile', [AnnotationPolicy::class, 'reconcile']);
+        // Every recommendation request writes rows, so keep a lid on it.
+        RateLimiter::for('recommendations', function (Request $request): Limit {
+            return Limit::perMinute(30)->by($request->user('sanctum')?->id ?: $request->ip());
+        });
+
+        // Admin URLs say "prediction"; each one is a row of detection_items.
+        Route::model('prediction', DetectionItem::class);
     }
 }

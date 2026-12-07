@@ -21,6 +21,11 @@ export interface CookingFlowState {
   selectedRecipeId?: string
   favoriteRecipeIds: string[]
   stepIndex: number
+  /**
+   * Recipe id to the server recommendation it was picked from, so the user
+   * can rate that recommendation after cooking. Only kept for logged-in users.
+   */
+  recommendationIds: Record<string, string>
 }
 
 export interface CookingFlowActions {
@@ -35,6 +40,7 @@ export interface CookingFlowActions {
   selectRecipe: (recipeId: string) => void
   toggleFavorite: (recipeId: string) => void
   setStepIndex: (index: number) => void
+  rememberRecommendation: (recipeId: string, recommendationId: string) => void
 }
 
 export type CookingFlowContextValue = CookingFlowState & CookingFlowActions
@@ -44,6 +50,7 @@ export const DEFAULT_COOKING_FLOW_STATE: CookingFlowState = {
   servings: DEFAULT_SERVINGS,
   favoriteRecipeIds: [],
   stepIndex: 0,
+  recommendationIds: {},
 }
 
 export const CookingFlowContext = createContext<CookingFlowContextValue | null>(
@@ -70,6 +77,19 @@ function isIngredientWithQuantity(value: unknown): value is IngredientWithQuanti
     typeof value.quantity === 'string' &&
     typeof value.unit === 'string'
   )
+}
+
+function loadRecommendationIds(value: unknown): Record<string, string> {
+  if (!isRecord(value)) {
+    return {}
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([recipeId, recommendationId]) =>
+        parseApiId(recipeId) !== null && parseApiId(recommendationId) !== null,
+    ),
+  ) as Record<string, string>
 }
 
 function normalizeIngredient(
@@ -145,6 +165,7 @@ export function loadCookingFlowState(): CookingFlowState {
         parsed.stepIndex >= 0
           ? parsed.stepIndex
           : 0,
+      recommendationIds: loadRecommendationIds(parsed.recommendationIds),
     }
   } catch {
     return DEFAULT_COOKING_FLOW_STATE
