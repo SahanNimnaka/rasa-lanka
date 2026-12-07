@@ -16,7 +16,7 @@ export interface IngredientRowProps {
 
 export function IngredientRow({
   action,
-  confidenceLabel = 'Image confidence',
+  confidenceLabel = 'Model confidence',
   footer,
   ingredient,
   onRemove,
@@ -25,13 +25,13 @@ export function IngredientRow({
   sourceLabel,
 }: IngredientRowProps) {
   const defaultSourceLabel =
-    ingredient.source === 'demo'
-      ? 'Demo detection — not a catalogue item'
+    ingredient.source === 'detected'
+      ? 'Detected in your photo'
       : ingredient.source === 'catalogue'
         ? 'Laravel catalogue ingredient'
         : 'Manually added (legacy)'
   const detail =
-    ingredient.source === 'demo' && ingredient.confidence !== undefined
+    ingredient.source === 'detected' && ingredient.confidence !== undefined
       ? `${confidenceLabel}: ${ingredient.confidence}%`
       : (sourceLabel ?? defaultSourceLabel)
 

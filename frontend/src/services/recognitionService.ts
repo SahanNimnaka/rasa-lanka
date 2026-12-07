@@ -1,31 +1,30 @@
+import type { DetectionDto } from '../types/apiDetection'
 import type { SelectedIngredient } from '../types/ingredients'
 
-export const DEMO_RECOGNITION_NOTICE =
-  'Demonstration results only — no AI recognition model is connected yet.'
-
+/** One ingredient the model found, already matched to a catalogue entry. */
 export interface RecognizedIngredient extends SelectedIngredient {
-  source: 'demo'
+  source: 'detected'
+  /** The catalogue ingredient the backend matched this detection to. */
+  catalogue: SelectedIngredient
 }
 
-/**
- * Frontend-only mock. These values mirror the approved wireframe and must be
- * labelled as demonstration data wherever they are shown. Replace this
- * service with a real recognition API call when the model is available.
- */
-export function getDemoRecognitionResults(): RecognizedIngredient[] {
-  return [
-    {
-      id: 'demo-red-lentils',
-      name: 'Red lentils',
-      confidence: 98,
-      source: 'demo',
+/** Row ids are per detection item, so they never clash with catalogue ids. */
+export function detectionRowId(itemId: number): string {
+  return `detection-${itemId}`
+}
+
+export function toRecognizedIngredients(
+  detection: DetectionDto | undefined,
+): RecognizedIngredient[] {
+  return (detection?.items ?? []).map((item) => ({
+    id: detectionRowId(item.id),
+    name: item.ingredient.name,
+    confidence: Math.round(item.confidence * 100),
+    source: 'detected',
+    catalogue: {
+      id: String(item.ingredient.id),
+      name: item.ingredient.name,
+      source: 'catalogue',
     },
-    {
-      id: 'demo-coconut-milk',
-      name: 'Coconut milk',
-      confidence: 95,
-      source: 'demo',
-    },
-    { id: 'demo-onion', name: 'Onion', confidence: 92, source: 'demo' },
-  ]
+  }))
 }

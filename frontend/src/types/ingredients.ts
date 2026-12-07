@@ -1,12 +1,12 @@
-export type IngredientSource = 'demo' | 'catalogue' | 'manual'
+export type IngredientSource = 'detected' | 'catalogue' | 'manual'
 
 export interface SelectedIngredient {
   id: string
   name: string
   confidence?: number
   source: IngredientSource
-  /** Set when a demo detection has been corrected to a catalogue ingredient. */
-  mappedFromDemoId?: string
+  /** Set when the ingredient came from a model detection (the detection row id). */
+  mappedFromDetectionId?: string
   preparation?: string | null
   isRequired?: boolean | null
 }

@@ -10,21 +10,28 @@ import { Input } from '../../components/ui/Input'
 import { LoadingIndicator } from '../../components/ui/LoadingIndicator'
 import { useNavigateBack } from '../../hooks/useNavigateBack'
 import { useIngredientCategories } from '../../hooks/queries/useCategories'
+import { useDetectIngredients } from '../../hooks/queries/useDetection'
 import { useIngredient, useIngredients } from '../../hooks/queries/useIngredients'
+import type { ApiError } from '../../services/api'
 import type { IngredientViewModel } from '../../services/mappers/ingredientMappers'
 import { parseApiId } from '../../services/queries/queryKeys'
 import {
-  DEMO_RECOGNITION_NOTICE,
-  getDemoRecognitionResults,
+  toRecognizedIngredients,
+  type RecognizedIngredient,
 } from '../../services/recognitionService'
+import type { DetectionDto } from '../../types/apiDetection'
 import type {
+  ImagePreviewData,
   IngredientRecognitionState,
   SelectedIngredient,
 } from '../../types/ingredients'
 
+/** The classes the image model is trained on, as shown to the user. */
+export const DETECTABLE_INGREDIENT_NAMES =
+  'brinjal, potato, pumpkin, jackfruit, red lentils, chicken and rice'
+
 function toCatalogueSelection(
   ingredient: IngredientViewModel,
-  mappedFromDemoId?: string,
 ): SelectedIngredient | null {
   const numericId = parseApiId(ingredient.id)
   if (numericId === null) {
@@ -35,40 +42,121 @@ function toCatalogueSelection(
     id: String(numericId),
     name: ingredient.name,
     source: 'catalogue',
-    ...(mappedFromDemoId ? { mappedFromDemoId } : {}),
   }
 }
 
-export function IngredientRecognitionScreen() {
-  const navigate = useNavigate()
-  const location = useLocation()
-  const categorySelectId = useId()
-  const goBack = useNavigateBack('/ingredients/upload')
-  const flow = useCookingFlow()
-  const navigationState = location.state as IngredientRecognitionState | null
+function PhotoPreview({ image }: { image?: ImagePreviewData }) {
+  return (
+    <div className="mt-5 flex h-[146px] items-center justify-center overflow-hidden rounded-card border border-forest-green/15 bg-warm-cream">
+      {image?.dataUrl ? (
+        <img
+          alt="Uploaded ingredients"
+          className="h-full w-full object-contain"
+          src={image.dataUrl}
+        />
+      ) : (
+        <div className="text-center text-muted">
+          <ImageIcon aria-hidden="true" className="mx-auto" size={30} />
+          <p className="mt-2 text-sm">Uploaded ingredient image</p>
+          <p className="text-xs">No preview available</p>
+        </div>
+      )}
+    </div>
+  )
+}
 
-  const recognized = useMemo(
-    () =>
-      navigationState?.initialIngredients?.length
-        ? navigationState.initialIngredients
-        : getDemoRecognitionResults(),
-    [navigationState],
+export function IngredientRecognitionScreen() {
+  const location = useLocation()
+  const goBack = useNavigateBack('/ingredients/upload')
+  const navigationState = location.state as IngredientRecognitionState | null
+  const image = navigationState?.image
+  const detection = useDetectIngredients(image)
+
+  if (image?.dataUrl && detection.isPending) {
+    return (
+      <MobileScreen aria-labelledby="recognition-title">
+        <ScreenHeader onBack={goBack} />
+        <section className="mt-3">
+          <p className="eyebrow-label">Review your ingredients</p>
+          <h1
+            className="mt-1 text-[1.7rem] font-extrabold"
+            id="recognition-title"
+          >
+            Detected Ingredients
+          </h1>
+          <PhotoPreview image={image} />
+          <div className="mt-6">
+            <LoadingIndicator label="Finding ingredients in your photo..." />
+          </div>
+        </section>
+      </MobileScreen>
+    )
+  }
+
+  return (
+    <RecognitionReview
+      detection={detection.data}
+      error={image?.dataUrl && detection.isError ? detection.error : null}
+      image={image}
+      isRetrying={detection.isFetching}
+      key={detection.data?.id ?? 'no-detection'}
+      onBack={goBack}
+      onRetry={() => void detection.refetch()}
+    />
+  )
+}
+
+interface RecognitionReviewProps {
+  detection?: DetectionDto
+  error: ApiError | null
+  image?: ImagePreviewData
+  isRetrying: boolean
+  onBack: () => void
+  onRetry: () => void
+}
+
+function RecognitionReview({
+  detection,
+  error,
+  image,
+  isRetrying,
+  onBack,
+  onRetry,
+}: RecognitionReviewProps) {
+  const navigate = useNavigate()
+  const categorySelectId = useId()
+  const flow = useCookingFlow()
+
+  const recognized = useMemo<RecognizedIngredient[]>(
+    () => toRecognizedIngredients(detection),
+    [detection],
   )
 
   const savedCatalogueIngredients = useMemo(
     () =>
       flow.ingredients.filter(
-        (ingredient) => ingredient.source !== 'demo' && parseApiId(ingredient.id) !== null,
+        (ingredient) =>
+          ingredient.source !== 'detected' && parseApiId(ingredient.id) !== null,
       ),
     [flow.ingredients],
   )
 
+  // Coming back to this screen keeps the user's earlier choices for this scan.
+  const returningToScan = flow.ingredients.some((item) =>
+    recognized.some((row) => row.id === item.mappedFromDetectionId),
+  )
+
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     const ids = new Set(savedCatalogueIngredients.map((item) => item.id))
-    for (const item of flow.ingredients) {
-      if (item.mappedFromDemoId && parseApiId(item.id) !== null) {
-        ids.add(item.mappedFromDemoId)
-        ids.add(item.id)
+    for (const row of recognized) {
+      const saved = flow.ingredients.find(
+        (item) => item.mappedFromDetectionId === row.id,
+      )
+      if (saved) {
+        ids.add(row.id)
+        ids.add(saved.id)
+      } else if (!returningToScan) {
+        ids.add(row.id)
       }
     }
     return ids
@@ -76,18 +164,24 @@ export function IngredientRecognitionScreen() {
   const [selectedCatalogue, setSelectedCatalogue] = useState<
     SelectedIngredient[]
   >(() =>
-    savedCatalogueIngredients.map((item) => ({ ...item, source: 'catalogue' })),
+    savedCatalogueIngredients
+      .filter((item) => !item.mappedFromDetectionId)
+      .map((item) => ({ ...item, source: 'catalogue' })),
   )
-  const [demoMappings, setDemoMappings] = useState<
+  // Which catalogue ingredient each detection row stands for. It starts as the
+  // backend's match and changes when the user corrects a wrong detection.
+  const [detectionMappings, setDetectionMappings] = useState<
     Record<string, SelectedIngredient>
   >(() => {
     const mappings: Record<string, SelectedIngredient> = {}
-    for (const item of flow.ingredients) {
-      if (item.mappedFromDemoId && parseApiId(item.id) !== null) {
-        mappings[item.mappedFromDemoId] = {
-          ...item,
-          source: 'catalogue',
-        }
+    for (const row of recognized) {
+      const saved = flow.ingredients.find(
+        (item) => item.mappedFromDetectionId === row.id,
+      )
+      mappings[row.id] = {
+        ...(saved && parseApiId(saved.id) !== null ? saved : row.catalogue),
+        source: 'catalogue',
+        mappedFromDetectionId: row.id,
       }
     }
     return mappings
@@ -113,6 +207,7 @@ export function IngredientRecognitionScreen() {
     }),
     [deferredSearch, numericCategoryId, page],
   )
+  const showCatalogue = isAddingManual || mappingTarget !== null
   const catalogueQuery = useIngredients(catalogueParams)
   const categoriesQuery = useIngredientCategories({ page: 1, per_page: 100 })
 
@@ -124,8 +219,6 @@ export function IngredientRecognitionScreen() {
     String(lookupQuery.data.id) === String(lookupId)
       ? toCatalogueSelection(lookupQuery.data)
       : null
-
-  const showCatalogue = isAddingManual || mappingTarget !== null
 
   const finalSelection = useMemo(() => {
     const result: SelectedIngredient[] = []
@@ -139,12 +232,9 @@ export function IngredientRecognitionScreen() {
       result.push({ ...ingredient, source: 'catalogue' })
     }
 
-    for (const demo of recognized) {
-      if (!selectedIds.has(demo.id)) {
-        continue
-      }
-      const mapped = demoMappings[demo.id]
-      if (mapped) {
+    for (const row of recognized) {
+      const mapped = detectionMappings[row.id]
+      if (selectedIds.has(row.id) && mapped) {
         add(mapped)
       }
     }
@@ -156,12 +246,7 @@ export function IngredientRecognitionScreen() {
     }
 
     return result
-  }, [demoMappings, recognized, selectedCatalogue, selectedIds])
-
-  const unmappedSelectedCount = recognized.filter(
-    (ingredient) =>
-      selectedIds.has(ingredient.id) && demoMappings[ingredient.id] === undefined,
-  ).length
+  }, [detectionMappings, recognized, selectedCatalogue, selectedIds])
 
   function handleToggle(id: string, isSelected: boolean) {
     setSelectedIds((current) => {
@@ -202,22 +287,23 @@ export function IngredientRecognitionScreen() {
     })
   }
 
-  function openMapping(demoId: string) {
-    setMappingTarget(demoId)
-    setIsAddingManual(false)
+  function resetCatalogueFilters() {
     setSearch('')
     setCategoryId('')
     setPage(1)
     setLookupValue('')
   }
 
+  function openMapping(rowId: string) {
+    setMappingTarget(rowId)
+    setIsAddingManual(false)
+    resetCatalogueFilters()
+  }
+
   function openManualCatalogue() {
     setIsAddingManual((current) => !current)
     setMappingTarget(null)
-    setSearch('')
-    setCategoryId('')
-    setPage(1)
-    setLookupValue('')
+    resetCatalogueFilters()
   }
 
   function closeCatalogue() {
@@ -226,27 +312,21 @@ export function IngredientRecognitionScreen() {
     setLookupValue('')
   }
 
+  function setMapping(rowId: string, ingredient: SelectedIngredient) {
+    setDetectionMappings((current) => ({
+      ...current,
+      [rowId]: { ...ingredient, source: 'catalogue', mappedFromDetectionId: rowId },
+    }))
+  }
+
   function applyMapping(ingredient: SelectedIngredient) {
     const target = mappingTarget
     if (!target || parseApiId(ingredient.id) === null) {
       return
     }
 
-    const mapped: SelectedIngredient = {
-      ...ingredient,
-      source: 'catalogue',
-      mappedFromDemoId: target,
-    }
-    setDemoMappings((current) => ({ ...current, [target]: mapped }))
-    setSelectedCatalogue((current) => {
-      if (current.some((item) => item.id === mapped.id)) {
-        return current.map((item) =>
-          item.id === mapped.id ? { ...item, ...mapped } : item,
-        )
-      }
-      return [...current, mapped]
-    })
-    setSelectedIds((current) => new Set(current).add(target).add(mapped.id))
+    setMapping(target, ingredient)
+    setSelectedIds((current) => new Set(current).add(target))
     setMappingTarget(null)
     setLookupValue('')
   }
@@ -260,7 +340,7 @@ export function IngredientRecognitionScreen() {
 
   return (
     <MobileScreen aria-labelledby="recognition-title">
-      <ScreenHeader onBack={goBack} />
+      <ScreenHeader onBack={onBack} />
 
       <section className="mt-3">
         <p className="eyebrow-label">Review your ingredients</p>
@@ -271,95 +351,91 @@ export function IngredientRecognitionScreen() {
           Detected Ingredients
         </h1>
 
-        <div
-          aria-label="Demonstration recognition data"
-          className="glass-panel mt-4 rounded-xl border border-spice-orange/40 px-3 py-2"
-        >
-          <p className="text-xs font-bold text-ink">
-            Demo data — not a model result
-          </p>
-          <p className="mt-1 text-xs leading-5 text-muted">
-            {DEMO_RECOGNITION_NOTICE} Demo detections are not catalogue
-            ingredients until you map them to a Laravel ingredient entry.
-          </p>
-        </div>
-
-        <div className="mt-5 flex h-[146px] items-center justify-center overflow-hidden rounded-card border border-forest-green/15 bg-warm-cream">
-          {navigationState?.image?.dataUrl ? (
-            <img
-              alt="Uploaded ingredients"
-              className="h-full w-full object-contain"
-              src={navigationState.image.dataUrl}
-            />
-          ) : (
-            <div className="text-center text-muted">
-              <ImageIcon aria-hidden="true" className="mx-auto" size={30} />
-              <p className="mt-2 text-sm">Uploaded ingredient image</p>
-              <p className="text-xs">No preview available</p>
-            </div>
-          )}
-        </div>
+        <PhotoPreview image={image} />
 
         <div className="mt-6">
           <h2 className="text-base font-bold">
             Review the recognition results
           </h2>
-          <p className="mt-1 text-sm text-muted">
-            Demo detections are illustrative. Map them to catalogue entries
-            before using them.
-          </p>
 
-          <div className="mt-4 grid gap-3 md:grid-cols-2 md:gap-5">
-            {recognized.map((ingredient) => {
-              const mapped = demoMappings[ingredient.id]
-              return (
-                <div className="grid gap-2" key={ingredient.id}>
-                  <IngredientRow
-                    action={
+          {error ? (
+            <div
+              className="mt-3 rounded-xl border border-chilli-red/30 p-3"
+              role="alert"
+            >
+              <p className="text-sm font-bold text-ink">
+                Ingredient detection is unavailable
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted">
+                {error.message}
+              </p>
+              <Button
+                className="mt-2"
+                disabled={isRetrying}
+                onClick={onRetry}
+                size="sm"
+                variant="secondary"
+              >
+                {isRetrying ? 'Trying again...' : 'Try again'}
+              </Button>
+            </div>
+          ) : !image?.dataUrl ? (
+            <p className="mt-1 text-sm text-muted">
+              No photo was provided. Add your ingredients manually below.
+            </p>
+          ) : recognized.length === 0 ? (
+            <p className="mt-1 text-sm text-muted" role="status">
+              No ingredients were recognised in this photo. The model
+              recognises {DETECTABLE_INGREDIENT_NAMES}. Add anything else
+              manually below.
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-muted">
+              Untick anything that is wrong, or correct it to the right
+              ingredient. The model recognises {DETECTABLE_INGREDIENT_NAMES}.
+            </p>
+          )}
+
+          {recognized.length > 0 && (
+            <div className="mt-4 grid gap-3 md:grid-cols-2 md:gap-5">
+              {recognized.map((row) => {
+                const mapped = detectionMappings[row.id]
+                const corrected = mapped !== undefined && mapped.id !== row.catalogue.id
+                return (
+                  <div className="grid gap-2" key={row.id}>
+                    <IngredientRow
+                      action={
+                        <Button
+                          aria-label={`Correct ${row.name}`}
+                          onClick={() => openMapping(row.id)}
+                          size="sm"
+                          variant="secondary"
+                        >
+                          Correct
+                        </Button>
+                      }
+                      footer={
+                        corrected ? `Corrected to ${mapped.name}` : undefined
+                      }
+                      ingredient={row}
+                      onToggle={handleToggle}
+                      selected={selectedIds.has(row.id)}
+                    />
+                    {corrected && (
                       <Button
-                        aria-label={`Map ${ingredient.name} to catalogue`}
-                        onClick={() => openMapping(ingredient.id)}
+                        className="justify-self-end text-xs"
+                        onClick={() => setMapping(row.id, row.catalogue)}
                         size="sm"
-                        variant="secondary"
+                        variant="ghost"
                       >
-                        {mapped ? 'Change mapping' : 'Map to catalogue'}
+                        Undo correction
                       </Button>
-                    }
-                    confidenceLabel="Demo confidence"
-                    footer={
-                      mapped
-                        ? `Mapped to ${mapped.name} (#${mapped.id})`
-                        : 'Not mapped — cannot be continued'
-                    }
-                    ingredient={ingredient}
-                    onToggle={handleToggle}
-                    selected={selectedIds.has(ingredient.id)}
-                  />
-                  {mapped && (
-                    <Button
-                      className="justify-self-end text-xs"
-                      onClick={() => {
-                        setDemoMappings((current) => {
-                          const next = { ...current }
-                          delete next[ingredient.id]
-                          return next
-                        })
-                        setSelectedIds((current) => {
-                          const next = new Set(current)
-                          next.delete(ingredient.id)
-                          return next
-                        })
-                      }}
-                      size="sm"
-                      variant="ghost"
-                    >
-                      Clear mapping
-                    </Button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
 
           <Button
             className="mt-4 h-[47px] w-full rounded-control border border-dashed text-sm"
@@ -379,7 +455,7 @@ export function IngredientRecognitionScreen() {
                 <div>
                   <h3 className="text-sm font-bold" id="catalogue-panel-title">
                     {mappingTarget
-                      ? `Map ${recognized.find((item) => item.id === mappingTarget)?.name ?? 'detection'} to catalogue`
+                      ? `Correct ${recognized.find((item) => item.id === mappingTarget)?.name ?? 'detection'}`
                       : 'Find an ingredient in the Laravel catalogue'}
                   </h3>
                   <p className="mt-1 text-xs text-muted">
@@ -589,15 +665,8 @@ export function IngredientRecognitionScreen() {
           <h2 className="text-base font-bold" id="final-selection-title">
             Final selection ({finalSelection.length})
           </h2>
-          {unmappedSelectedCount > 0 && (
-            <p className="mt-2 text-xs font-semibold text-spice-orange" role="status">
-              {unmappedSelectedCount} demo detection
-              {unmappedSelectedCount === 1 ? '' : 's'} cannot be continued until
-              mapped to a catalogue ingredient.
-            </p>
-          )}
           {finalSelection.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">No catalogue ingredients selected.</p>
+            <p className="mt-2 text-sm text-muted">No ingredients selected.</p>
           ) : (
             <ul className="mt-3 flex flex-wrap gap-2">
               {finalSelection.map((ingredient) => (
@@ -611,6 +680,12 @@ export function IngredientRecognitionScreen() {
             </ul>
           )}
         </section>
+
+        {detection && (
+          <p className="mt-4 text-[0.7rem] text-muted">
+            Scan #{detection.id} · model {detection.model_version}
+          </p>
+        )}
 
         <Button
           className="mt-7 h-[46px] w-full rounded-none text-sm"
