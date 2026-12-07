@@ -7,6 +7,7 @@ import { CookingStepNavigation } from '../../components/cooking/CookingStepNavig
 import { MobileScreen } from '../../components/layout/MobileScreen'
 import { ApiRecipeIngredientList } from '../../components/recipes/ApiRecipeIngredientList'
 import { RecipeTabs } from '../../components/recipes/RecipeTabs'
+import { RecommendationFeedback } from '../../components/recipes/RecommendationFeedback'
 import { VideoUnavailable } from '../../components/recipes/VideoUnavailable'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -257,6 +258,12 @@ export function CookingInstructionsScreen() {
                       <p className="mt-2 text-sm leading-6 text-muted">
                         You finished cooking {recipe.name}. Enjoy your meal!
                       </p>
+                      {canonicalId && flow.recommendationIds[canonicalId] && (
+                        <RecommendationFeedback
+                          recipeName={recipe.name}
+                          recommendationId={flow.recommendationIds[canonicalId]}
+                        />
+                      )}
                       <Button
                         className="mt-4"
                         onClick={() => navigate('/recipes/recommendations')}

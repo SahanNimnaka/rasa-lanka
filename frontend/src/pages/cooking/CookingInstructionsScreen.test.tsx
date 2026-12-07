@@ -1,12 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import {
-  MemoryRouter,
-  Route,
-  Routes,
-  useNavigate,
-} from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { CookingFlowProvider } from '../../context/CookingFlowContext'
 import { COOKING_FLOW_STORAGE_KEY } from '../../context/cookingFlowStore'
 import { queryKeys } from '../../services/queries/queryKeys'
@@ -294,7 +289,9 @@ describe('CookingInstructionsScreen', () => {
     renderScreen()
 
     expect(
-      await screen.findByRole('article', { name: 'Step 1: Rinse the lentils.' }),
+      await screen.findByRole('article', {
+        name: 'Step 1: Rinse the lentils.',
+      }),
     ).toHaveAttribute('aria-current', 'step')
     expect(screen.getByRole('button', { name: 'Previous step' })).toBeDisabled()
 
@@ -313,6 +310,71 @@ describe('CookingInstructionsScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Finish recipe' }))
     expect(screen.getByText('Recipe complete!')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Finish recipe' })).toBeDisabled()
+  })
+
+  it('asks to rate the recommendation once the recipe is finished', async () => {
+    seedFlow({ recommendationIds: { [String(DETAIL_ID)]: '501' } })
+    const feedbackRequests: unknown[] = []
+    setApiAdapter(async (config) => {
+      if (config.url === DETAIL_URL) {
+        return makeAxiosResponse(config, itemEnvelope(detail()))
+      }
+      if (config.url === '/recommendations/501/feedback') {
+        const payload = JSON.parse(String(config.data)) as Record<
+          string,
+          unknown
+        >
+        feedbackRequests.push(payload)
+        return makeAxiosResponse(
+          config,
+          itemEnvelope({ id: 9, recommendation_id: 501, ...payload }),
+          201,
+        )
+      }
+      throw new Error(`Unexpected request: ${config.url}`)
+    })
+    const user = userEvent.setup()
+
+    renderScreen()
+    await screen.findByRole('article', { name: 'Step 1: Rinse the lentils.' })
+    expect(
+      screen.queryByText('How good was this recommendation?'),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next step' }))
+    await user.click(screen.getByRole('button', { name: 'Finish recipe' }))
+
+    const send = screen.getByRole('button', { name: 'Send rating' })
+    expect(send).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: '4 out of 5' }))
+    await user.type(
+      screen.getByRole('textbox', { name: 'Comment (optional)' }),
+      'A little too spicy',
+    )
+    await user.click(send)
+
+    expect(
+      await screen.findByText(/Thanks! Your rating helps/),
+    ).toBeInTheDocument()
+    expect(feedbackRequests).toEqual([
+      { rating: 4, comment: 'A little too spicy' },
+    ])
+  })
+
+  it('does not ask for a rating when the recipe was not a recommendation', async () => {
+    mockDetail(detail())
+    const user = userEvent.setup()
+
+    renderScreen()
+    await screen.findByRole('article', { name: 'Step 1: Rinse the lentils.' })
+    await user.click(screen.getByRole('button', { name: 'Next step' }))
+    await user.click(screen.getByRole('button', { name: 'Finish recipe' }))
+
+    expect(screen.getByText('Recipe complete!')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Send rating' }),
+    ).not.toBeInTheDocument()
   })
 
   it('switches to API ingredients and honest video tabs', async () => {
@@ -344,7 +406,9 @@ describe('CookingInstructionsScreen', () => {
     const { queryClient } = renderScreen()
 
     expect(
-      await screen.findByRole('article', { name: 'Step 2: Simmer until tender.' }),
+      await screen.findByRole('article', {
+        name: 'Step 2: Simmer until tender.',
+      }),
     ).toHaveAttribute('aria-current', 'step')
     expect(storedFlow()?.stepIndex).toBe(1)
 
@@ -370,7 +434,9 @@ describe('CookingInstructionsScreen', () => {
     renderScreen()
 
     expect(
-      await screen.findByRole('article', { name: 'Step 2: Simmer until tender.' }),
+      await screen.findByRole('article', {
+        name: 'Step 2: Simmer until tender.',
+      }),
     ).toHaveAttribute('aria-current', 'step')
     await waitForStoredFlow(String(DETAIL_ID), 1)
   })
@@ -400,7 +466,9 @@ describe('CookingInstructionsScreen', () => {
     renderScreen()
 
     expect(
-      await screen.findByRole('article', { name: 'Step 2: Simmer until tender.' }),
+      await screen.findByRole('article', {
+        name: 'Step 2: Simmer until tender.',
+      }),
     ).toHaveAttribute('aria-current', 'step')
 
     await user.click(screen.getByRole('button', { name: 'Go to recipe 12' }))
@@ -421,7 +489,9 @@ describe('CookingInstructionsScreen', () => {
     renderScreen()
 
     expect(
-      await screen.findByRole('article', { name: 'Step 1: Rinse the lentils.' }),
+      await screen.findByRole('article', {
+        name: 'Step 1: Rinse the lentils.',
+      }),
     ).toHaveAttribute('aria-current', 'step')
     await waitForStoredFlow(String(DETAIL_ID), 0)
   })
