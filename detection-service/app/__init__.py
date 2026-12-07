@@ -1,0 +1,1 @@
+"""RasaLanka ingredient detection service."""
