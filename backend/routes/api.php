@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Admin\TagController as AdminTagController;
 use App\Http\Controllers\Api\V1\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\Controller as ApiController;
+use App\Http\Controllers\Api\V1\DetectionController;
 use App\Http\Controllers\Api\V1\IngredientCategoryController;
 use App\Http\Controllers\Api\V1\IngredientController;
 use App\Http\Controllers\Api\V1\RecipeCategoryController;
@@ -45,6 +46,11 @@ Route::prefix('v1')->as('v1.')->group(function () {
 
     Route::get('/recipes/{recipe}', [RecipeController::class, 'show'])
         ->name('recipes.show');
+
+    // Guests can scan; a logged-in user's scan is saved to their account.
+    Route::post('/detect', [DetectionController::class, 'store'])
+        ->middleware('throttle:detect')
+        ->name('detect');
 
     Route::prefix('auth')->as('auth.')->group(function () {
         Route::post('/register', [AuthController::class, 'register'])

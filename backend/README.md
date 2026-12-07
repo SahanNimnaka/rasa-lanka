@@ -124,4 +124,35 @@ Users rate a recommended recipe with `POST /api/v1/recommendations/{id}/feedback
 
 Uploaded images go to the `public` disk, so run `php artisan storage:link` once so their URLs work.
 
-The `detections`, `detection_items` and `recommendations` tables are filled by the scan feature once the AI service is connected. Until then the predictions, feedback and analytics pages return empty lists.
+## Ingredient detection
+
+`POST /api/v1/detect` takes a photo (multipart field `image`: JPEG, PNG or WebP, up to 8 MB) and returns the ingredients the YOLOv8 model found in it. Guests can scan; a logged-in user's scan is saved to their account. It is rate limited to 20 scans a minute per user (or IP).
+
+Laravel forwards the photo to the Python service in `../detection-service` (see its README to run it and to drop in `best.pt`), keeps the best box for each class above `DETECTION_MIN_CONFIDENCE`, maps each label to an ingredient through `config/detection.php` (the first ingredient key in the class's list that exists wins), and saves one `detections` row plus one `detection_items` row per ingredient. Those rows are what the admin predictions log and analytics read. The photo is stored on the `public` disk under `scans/` unless `DETECTION_STORE_IMAGES=false`.
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": 42,
+    "model_version": "best-3f2a9c1b7d4e",
+    "image_url": "http://127.0.0.1:8000/storage/scans/abc.jpg",
+    "items": [
+      {
+        "id": 120,
+        "label": "brinjal",
+        "confidence": 0.9312,
+        "bounding_box": { "x1": 101.5, "y1": 88.0, "x2": 420.2, "y2": 390.7 },
+        "ingredient": { "id": 7, "name": "Brinjal", "ingredient_key": "brinjal", "name_si": null, "name_ta": null, "image_url": null }
+      }
+    ],
+    "unmapped_labels": [],
+    "created_at": "2026-12-07T10:00:00+00:00"
+  },
+  "meta": { "api_version": "v1" }
+}
+```
+
+`unmapped_labels` lists labels the model returned that match no ingredient (for example while the general pretrained fallback model is in use). If the detection service is down or answers with an error, the endpoint returns `503` with code `DETECTION_UNAVAILABLE` and saves nothing; the app then lets the user add ingredients by hand.
+
+Set these in `.env`: `DETECTION_SERVICE_URL`, `DETECTION_SERVICE_KEY` (must match the service's `DETECTION_API_KEY`), `DETECTION_SERVICE_TIMEOUT`, `DETECTION_MIN_CONFIDENCE` and `DETECTION_STORE_IMAGES`.
