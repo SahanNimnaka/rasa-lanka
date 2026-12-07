@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\IngredientController;
 use App\Http\Controllers\Api\V1\RecipeCategoryController;
 use App\Http\Controllers\Api\V1\RecipeController;
 use App\Http\Controllers\Api\V1\RecipeHistoryController;
+use App\Http\Controllers\Api\V1\RecommendationController;
 use App\Http\Controllers\Api\V1\RecommendationFeedbackController;
 use App\Http\Controllers\Api\V1\SavedRecipeController;
 use App\Http\Resources\Api\V1\Admin\AdminUserResource;
@@ -45,6 +46,12 @@ Route::prefix('v1')->as('v1.')->group(function () {
 
     Route::get('/recipes/{recipe}', [RecipeController::class, 'show'])
         ->name('recipes.show');
+
+    // Open to guests as well; a logged-in user's recommendations are saved
+    // against their account so they can rate them afterwards.
+    Route::post('/recommendations', [RecommendationController::class, 'store'])
+        ->middleware('throttle:recommendations')
+        ->name('recommendations.store');
 
     Route::prefix('auth')->as('auth.')->group(function () {
         Route::post('/register', [AuthController::class, 'register'])

@@ -34,6 +34,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(3)->by($request->ip());
         });
 
+        // Every recommendation request writes rows, so keep a lid on it.
+        RateLimiter::for('recommendations', function (Request $request): Limit {
+            return Limit::perMinute(30)->by($request->user('sanctum')?->id ?: $request->ip());
+        });
+
         // Admin URLs say "prediction"; each one is a row of detection_items.
         Route::model('prediction', DetectionItem::class);
     }
