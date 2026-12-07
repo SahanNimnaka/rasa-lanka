@@ -26,7 +26,7 @@ function FlowProbe() {
             ingredient.unit,
             ingredient.preparation ?? '-',
             ingredient.isRequired ?? '-',
-            ingredient.mappedFromDemoId ?? '-',
+            ingredient.mappedFromDetectionId ?? '-',
           ].join('|'),
         )
         .join(' | '),
@@ -42,7 +42,7 @@ function FlowProbe() {
       {
         onClick: () =>
           flow.setIngredients([
-            { id: 'demo-red-lentils', name: 'Demo lentils', source: 'demo' },
+            { id: 'detection-7', name: 'Detected lentils', source: 'detected' },
             {
               id: 'manual-turmeric',
               name: 'Manual turmeric',
@@ -114,7 +114,7 @@ describe('cookingFlowStore loading and setIngredients', () => {
             unit: '  handful  ',
             preparation: 'soaked overnight',
             isRequired: false,
-            mappedFromDemoId: 'demo-red-lentils',
+            mappedFromDetectionId: 'demo-red-lentils',
           },
           {
             id: '081',

@@ -128,4 +128,14 @@ export const queryKeys = {
     invalidDetail: (params: IngredientShowParams = {}) =>
       [...queryKeys.ingredients.details(), 'invalid', normalizeParams(params)] as const,
   },
+
+  detections: {
+    all: () => [...queryKeys.all, 'detections'] as const,
+    /** Keyed by a cheap fingerprint so the full data URL is not hashed. */
+    forImage: (dataUrl: string) =>
+      [
+        ...queryKeys.detections.all(),
+        { length: dataUrl.length, tail: dataUrl.slice(-64) },
+      ] as const,
+  },
 }

@@ -63,8 +63,11 @@ shared cooking flow preserves the selected recipe ID and a valid step index;
 changing recipes resets progress, while refetching does not. Locally entered
 quantities are still shown alongside API values without mutating query data.
 Video placeholders remain placeholders, and no media URLs or steps are
-invented. Saved Recipes, History, recognition, and quantity-entry workflows
-remain mock/local. Because History still depends on the mock catalogue, opening
+invented. Ingredient recognition is real: the recognition screen sends the
+photo to `POST /api/v1/detect` and lists the detected catalogue ingredients,
+which the user can untick or correct before continuing. If detection is
+unavailable the screen says so and the user can add ingredients by hand.
+Saved Recipes, History, and quantity-entry workflows remain mock/local. Because History still depends on the mock catalogue, opening
 an API-backed recipe does not add a History entry yet.
 
 ## Theme

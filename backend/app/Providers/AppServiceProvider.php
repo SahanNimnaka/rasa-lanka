@@ -34,6 +34,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(3)->by($request->ip());
         });
 
+        // Each scan runs the image model, so limit how often one person can scan.
+        RateLimiter::for('detect', function (Request $request): Limit {
+            return Limit::perMinute(20)->by($request->user('sanctum')?->id ?: $request->ip());
+        });
+
         // Admin URLs say "prediction"; each one is a row of detection_items.
         Route::model('prediction', DetectionItem::class);
     }

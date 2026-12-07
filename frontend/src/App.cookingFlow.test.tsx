@@ -61,6 +61,20 @@ describe('Screens 11–15 cooking flow', () => {
   it('preserves catalogued quantities and servings across the flow and browser history', async () => {
     setApiAdapter(async (config) => {
       const url = config.url ?? ''
+      if (url === '/detect') {
+        return makeAxiosResponse(
+          config,
+          itemEnvelope({
+            id: 1,
+            model_version: 'test',
+            image_url: null,
+            items: [],
+            unmapped_labels: [],
+            created_at: null,
+          }),
+          201,
+        )
+      }
       if (url === '/ingredients') {
         return makeAxiosResponse(config, paginatedEnvelope([ingredientDto]))
       }
@@ -103,10 +117,10 @@ describe('Screens 11–15 cooking flow', () => {
     const user = userEvent.setup()
     renderFlow()
 
-    // Demo detections are no longer auto-selected. A real catalogue ID is
-    // required before the flow can continue.
+    // The photo has nothing the model recognises, so add an ingredient from
+    // the catalogue by hand.
     await user.click(
-      screen.getByRole('button', { name: 'Add Ingredient Manually' }),
+      await screen.findByRole('button', { name: 'Add Ingredient Manually' }),
     )
     const catalogueCheckbox = await screen.findByRole('checkbox', {
       name: 'Select Red lentils (masoor dhal)',

@@ -64,7 +64,7 @@ function isIngredientWithQuantity(value: unknown): value is IngredientWithQuanti
     parseApiId(value.id) !== null &&
     typeof value.name === 'string' &&
     value.name.trim().length > 0 &&
-    (value.source === 'demo' ||
+    (value.source === 'detected' ||
       value.source === 'manual' ||
       value.source === 'catalogue') &&
     typeof value.quantity === 'string' &&

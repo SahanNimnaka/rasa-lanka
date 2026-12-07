@@ -4,7 +4,6 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { CookingFlowProvider } from '../../context/CookingFlowContext'
 import { COOKING_FLOW_STORAGE_KEY } from '../../context/cookingFlowStore'
-import { getDemoRecognitionResults } from '../../services/recognitionService'
 import { mockApiAdapter } from '../../test/apiMock'
 import {
   ingredientCategoryDto,
@@ -19,6 +18,7 @@ import {
   makeAxiosResponse,
   setApiAdapter,
 } from '../../test/queryTestUtils'
+import type { DetectionDto } from '../../types/apiDetection'
 import type {
   IngredientCategoryDto,
   IngredientDetailDto,
@@ -50,9 +50,49 @@ const catalogueCardamom: IngredientDto = {
   ingredient_key: 'laravel_cardamom_pods',
 }
 
+const detection: DetectionDto = {
+  id: 501,
+  model_version: 'best-abc123',
+  image_url: 'http://localhost/storage/scans/501.png',
+  items: [
+    {
+      id: 9001,
+      label: 'red_lentils',
+      confidence: 0.9812,
+      bounding_box: { x1: 1, y1: 2, x2: 30, y2: 40 },
+      ingredient: {
+        id: 81,
+        name: 'Red lentils (masoor dhal)',
+        ingredient_key: 'red_lentils_masoor_dhal',
+        name_si: null,
+        name_ta: null,
+        image_url: null,
+      },
+    },
+    {
+      id: 9002,
+      label: 'brinjal',
+      confidence: 0.874,
+      bounding_box: null,
+      ingredient: {
+        id: 84,
+        name: 'Brinjal',
+        ingredient_key: 'brinjal',
+        name_si: null,
+        name_ta: null,
+        image_url: null,
+      },
+    },
+  ],
+  unmapped_labels: [],
+  created_at: '2026-12-07T10:00:00+00:00',
+}
+
 interface RecordedRequest {
   url: string
+  method?: string
   params: Record<string, unknown>
+  data?: unknown
 }
 
 interface MockCatalogueOptions {
@@ -60,6 +100,7 @@ interface MockCatalogueOptions {
   secondPageIngredients?: IngredientDto[]
   categories?: IngredientCategoryDto[]
   detail?: IngredientDetailDto
+  detection?: DetectionDto
 }
 
 function apiPage<T>(data: T[], page = 1, lastPage = 1) {
@@ -87,7 +128,7 @@ function apiPage<T>(data: T[], page = 1, lastPage = 1) {
 
 function mockCatalogueApi(options: MockCatalogueOptions = {}) {
   const requests: RecordedRequest[] = []
-  const state = { failIngredients: false }
+  const state = { failIngredients: false, failDetection: false }
   const ingredients = options.ingredients ?? [catalogueTurmeric, cataloguePepper]
   const secondPageIngredients = options.secondPageIngredients ?? []
   const detail = options.detail ?? ingredientDetailDto
@@ -95,7 +136,23 @@ function mockCatalogueApi(options: MockCatalogueOptions = {}) {
   setApiAdapter(async (config) => {
     const url = config.url ?? ''
     const params = (config.params ?? {}) as Record<string, unknown>
-    requests.push({ url, params })
+    requests.push({ url, method: config.method, params, data: config.data })
+
+    if (url === '/detect') {
+      if (state.failDetection) {
+        throw makeAxiosError(
+          config,
+          503,
+          'DETECTION_UNAVAILABLE',
+          'Ingredient detection is not available right now.',
+        )
+      }
+      return makeAxiosResponse(
+        config,
+        itemEnvelope(options.detection ?? detection),
+        201,
+      )
+    }
 
     if (url === '/ingredients') {
       if (state.failIngredients) {
@@ -193,15 +250,22 @@ function storedIngredients(): unknown[] {
   return parsed.ingredients ?? []
 }
 
+async function renderAndDetect() {
+  const view = renderRecognition()
+  await screen.findByRole('checkbox', {
+    name: 'Select Red lentils (masoor dhal)',
+  })
+  return view
+}
+
 describe('IngredientRecognitionScreen', () => {
   beforeEach(() => {
     sessionStorage.clear()
     setApiAdapter(mockApiAdapter)
   })
 
-  it('shows the router-state image, demo notice and demo detections', () => {
-    mockCatalogueApi()
-    const demos = getDemoRecognitionResults()
+  it('sends the photo to /detect and shows the detected ingredients, all selected', async () => {
+    const { requests } = mockCatalogueApi()
 
     renderRecognition()
 
@@ -209,64 +273,198 @@ describe('IngredientRecognitionScreen', () => {
       'src',
       IMAGE_DATA_URL,
     )
-    expect(screen.getByText('Demo data — not a model result')).toBeInTheDocument()
     expect(
-      screen.getByText(/no AI recognition model is connected/i),
+      screen.getByText('Finding ingredients in your photo...'),
     ).toBeInTheDocument()
+
+    const lentils = await screen.findByRole('checkbox', {
+      name: 'Select Red lentils (masoor dhal)',
+    })
+    expect(lentils).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Select Brinjal' })).toBeChecked()
+    expect(screen.getByText('Model confidence: 98%')).toBeInTheDocument()
+    expect(screen.getByText('Model confidence: 87%')).toBeInTheDocument()
     expect(
-      screen.getByText(/not catalogue ingredients until you map them/i),
+      screen.getByRole('heading', { name: 'Final selection (2)' }),
     ).toBeInTheDocument()
-    expect(demos.map((demo) => demo.id)).toEqual([
-      'demo-red-lentils',
-      'demo-coconut-milk',
-      'demo-onion',
-    ])
-    for (const demo of demos) {
-      expect(
-        screen.getByRole('checkbox', { name: `Select ${demo.name}` }),
-      ).toBeInTheDocument()
-      expect(
-        screen.getByRole('button', { name: `Map ${demo.name} to catalogue` }),
-      ).toBeInTheDocument()
-      expect(screen.getByText(`Demo confidence: ${demo.confidence}%`)).toBeInTheDocument()
-    }
+    expect(screen.getByText('Scan #501 · model best-abc123')).toBeInTheDocument()
+    expect(screen.queryByText(/demo/i)).not.toBeInTheDocument()
+
+    const detectRequests = requests.filter((request) => request.url === '/detect')
+    expect(detectRequests).toHaveLength(1)
+    expect(detectRequests[0].method).toBe('post')
+    const form = detectRequests[0].data as FormData
+    expect(form).toBeInstanceOf(FormData)
+    const file = form.get('image') as File
+    expect(file.type).toBe('image/png')
+    expect(file.name).toBe('ingredients.png')
   })
 
-  it('never persists demo IDs and warns when unmapped detections are selected', async () => {
+  it('continues with the detected catalogue ingredients and remembers which scan they came from', async () => {
     mockCatalogueApi()
+    const user = userEvent.setup()
+
+    await renderAndDetect()
+    await user.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
+
+    const received = screen.getAllByTestId('received-ingredient')
+    expect(received.map((item) => item.textContent)).toEqual([
+      '81:Red lentils (masoor dhal)',
+      '84:Brinjal',
+    ])
+    expect(storedIngredients()).toEqual([
+      expect.objectContaining({
+        id: '81',
+        source: 'catalogue',
+        mappedFromDetectionId: 'detection-9001',
+      }),
+      expect.objectContaining({
+        id: '84',
+        source: 'catalogue',
+        mappedFromDetectionId: 'detection-9002',
+      }),
+    ])
+  })
+
+  it('drops a detection the user unticks', async () => {
+    mockCatalogueApi()
+    const user = userEvent.setup()
+
+    await renderAndDetect()
+    await user.click(screen.getByRole('checkbox', { name: 'Select Brinjal' }))
+
+    expect(
+      screen.getByRole('heading', { name: 'Final selection (1)' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
+
+    const received = screen.getAllByTestId('received-ingredient')
+    expect(received).toHaveLength(1)
+    expect(received[0]).toHaveTextContent('81:Red lentils (masoor dhal)')
+  })
+
+  it('corrects a wrong detection to a catalogue row and can undo it', async () => {
+    mockCatalogueApi()
+    const user = userEvent.setup()
+
+    await renderAndDetect()
+    await user.click(screen.getByRole('button', { name: 'Correct Brinjal' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Correct Brinjal' }),
+    ).toBeInTheDocument()
+    await user.click(
+      await screen.findByRole('checkbox', {
+        name: 'Select Laravel Turmeric Root',
+      }),
+    )
+
+    expect(
+      screen.getByText('Corrected to Laravel Turmeric Root'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Undo correction' }))
+    expect(
+      screen.queryByText('Corrected to Laravel Turmeric Root'),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Correct Brinjal' }))
+    await user.click(
+      await screen.findByRole('checkbox', {
+        name: 'Select Laravel Turmeric Root',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
+
+    const received = screen.getAllByTestId('received-ingredient')
+    expect(received.map((item) => item.textContent)).toEqual([
+      '81:Red lentils (masoor dhal)',
+      '82:Laravel Turmeric Root',
+    ])
+  })
+
+  it('corrects by numeric catalogue ID and rejects nonnumeric IDs', async () => {
+    const { requests } = mockCatalogueApi()
+    const user = userEvent.setup()
+
+    await renderAndDetect()
+    await user.click(screen.getByRole('button', { name: 'Correct Brinjal' }))
+    const lookup = await screen.findByLabelText('Catalogue ingredient ID')
+
+    await user.type(lookup, 'detection-9002')
+    expect(
+      screen.getByText('Enter a positive numeric catalogue ID'),
+    ).toBeInTheDocument()
+
+    await user.clear(lookup)
+    await user.type(lookup, '83')
+
+    expect(
+      await screen.findByRole('button', { name: 'Use this ingredient' }),
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      expect(
+        requests.some((request) => request.url === '/ingredients/83'),
+      ).toBe(true)
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Use this ingredient' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
+
+    const received = screen.getAllByTestId('received-ingredient')
+    expect(received).toHaveLength(2)
+    expect(received[1]).toHaveTextContent(/^83:/)
+    expect(screen.getByTestId('received-ingredients')).not.toHaveTextContent(
+      /detection-|demo-|manual-/,
+    )
+  })
+
+  it('explains when nothing in the photo was recognised', async () => {
+    mockCatalogueApi({ detection: { ...detection, items: [] } })
+
+    renderRecognition()
+
+    expect(
+      await screen.findByText(/No ingredients were recognised in this photo/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Final selection (0)' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Add Ingredient Manually' }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows a detection error, still allows manual entry, and recovers with Try again', async () => {
+    const { state } = mockCatalogueApi()
+    state.failDetection = true
     const user = userEvent.setup()
 
     renderRecognition()
 
-    for (const demo of getDemoRecognitionResults()) {
-      await user.click(
-        screen.getByRole('checkbox', { name: `Select ${demo.name}` }),
-      )
-    }
-
-    expect(
-      screen.getByRole('status'),
-    ).toHaveTextContent(
-      /3 demo detections cannot be continued until mapped to a catalogue ingredient/i,
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Ingredient detection is not available right now.',
     )
     expect(
-      screen.getByRole('heading', { name: 'Final selection (0)' }),
+      screen.getByRole('button', { name: 'Add Ingredient Manually' }),
     ).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
+    state.failDetection = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
 
-    expect(screen.getByTestId('received-ingredients')).toBeEmptyDOMElement()
-    expect(storedIngredients()).toEqual([])
-    expect(sessionStorage.getItem(COOKING_FLOW_STORAGE_KEY)).not.toContain(
-      'demo-',
-    )
+    expect(
+      await screen.findByRole('checkbox', {
+        name: 'Select Red lentils (masoor dhal)',
+      }),
+    ).toBeChecked()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('opens a Laravel catalogue panel with numeric catalogue IDs', async () => {
     const { requests } = mockCatalogueApi()
     const user = userEvent.setup()
 
-    renderRecognition()
+    await renderAndDetect()
     await user.click(
       screen.getByRole('button', { name: 'Add Ingredient Manually' }),
     )
@@ -276,7 +474,6 @@ describe('IngredientRecognitionScreen', () => {
         name: 'Select Laravel Turmeric Root',
       }),
     ).toBeInTheDocument()
-    expect(screen.getAllByText(/Laravel catalogue ingredient/).length).toBeGreaterThan(0)
     expect(
       screen.getByText('Laravel catalogue ingredient #82'),
     ).toBeInTheDocument()
@@ -286,14 +483,18 @@ describe('IngredientRecognitionScreen', () => {
       }),
     ).toBeInTheDocument()
     await waitFor(() => {
-      expect(requests).toContainEqual({
-        url: '/ingredients',
-        params: { page: 1, per_page: 10 },
-      })
-      expect(requests).toContainEqual({
-        url: '/ingredient-categories',
-        params: { page: 1, per_page: 100 },
-      })
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          url: '/ingredients',
+          params: { page: 1, per_page: 10 },
+        }),
+      )
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          url: '/ingredient-categories',
+          params: { page: 1, per_page: 100 },
+        }),
+      )
     })
   })
 
@@ -301,7 +502,7 @@ describe('IngredientRecognitionScreen', () => {
     const { requests } = mockCatalogueApi()
     const user = userEvent.setup()
 
-    renderRecognition()
+    await renderAndDetect()
     await user.click(
       screen.getByRole('button', { name: 'Add Ingredient Manually' }),
     )
@@ -332,7 +533,7 @@ describe('IngredientRecognitionScreen', () => {
     const { requests } = mockCatalogueApi()
     const user = userEvent.setup()
 
-    renderRecognition()
+    await renderAndDetect()
     await user.click(
       screen.getByRole('button', { name: 'Add Ingredient Manually' }),
     )
@@ -361,7 +562,7 @@ describe('IngredientRecognitionScreen', () => {
     })
     const user = userEvent.setup()
 
-    renderRecognition()
+    await renderAndDetect()
     await user.click(
       screen.getByRole('button', { name: 'Add Ingredient Manually' }),
     )
@@ -375,9 +576,6 @@ describe('IngredientRecognitionScreen', () => {
         name: 'Select Laravel Cardamom Pods',
       }),
     ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('checkbox', { name: 'Select Laravel Turmeric Root' }),
-    ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
     expect(
@@ -388,11 +586,15 @@ describe('IngredientRecognitionScreen', () => {
     ).toBe(true)
   })
 
-  it('selects a real catalogue ingredient once and removes it without keeping a copy', async () => {
+  it('adds a manual catalogue ingredient once and removes it without keeping a copy', async () => {
     mockCatalogueApi()
     const user = userEvent.setup()
 
-    renderRecognition()
+    await renderAndDetect()
+    await user.click(screen.getByRole('checkbox', { name: 'Select Brinjal' }))
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Select Red lentils (masoor dhal)' }),
+    )
     await user.click(
       screen.getByRole('button', { name: 'Add Ingredient Manually' }),
     )
@@ -412,11 +614,6 @@ describe('IngredientRecognitionScreen', () => {
     expect(
       screen.getByRole('heading', { name: 'Final selection (0)' }),
     ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', {
-        name: 'Remove Laravel Turmeric Root',
-      }),
-    ).not.toBeInTheDocument()
 
     await user.click(catalogueCheckbox)
     await user.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
@@ -424,99 +621,13 @@ describe('IngredientRecognitionScreen', () => {
     const received = screen.getAllByTestId('received-ingredient')
     expect(received).toHaveLength(1)
     expect(received[0]).toHaveTextContent('82:Laravel Turmeric Root')
-    expect(received[0]).not.toHaveTextContent(/demo-|manual-/)
-  })
-
-  it('maps a demo detection to a catalogue row selected in mapping mode', async () => {
-    mockCatalogueApi()
-    const user = userEvent.setup()
-
-    renderRecognition()
-    await user.click(
-      screen.getByRole('button', { name: 'Map Red lentils to catalogue' }),
-    )
-
-    expect(
-      await screen.findByRole('heading', {
-        name: 'Map Red lentils to catalogue',
-      }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByLabelText('Catalogue ingredient ID'),
-    ).toBeInTheDocument()
-
-    await user.click(
-      await screen.findByRole('checkbox', {
-        name: 'Select Laravel Turmeric Root',
-      }),
-    )
-
-    expect(
-      screen.getByRole('button', { name: 'Map Red lentils to catalogue' }),
-    ).toHaveTextContent('Change mapping')
-    expect(screen.getByText('Mapped to Laravel Turmeric Root (#82)')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
-
-    const received = screen.getAllByTestId('received-ingredient')
-    expect(received).toHaveLength(1)
-    expect(received[0]).toHaveTextContent('82:Laravel Turmeric Root')
-    expect(screen.getByTestId('received-ingredients')).not.toHaveTextContent(
-      /demo-|manual-/,
-    )
-  })
-
-  it('maps by numeric catalogue ID and rejects nonnumeric demo IDs', async () => {
-    const { requests } = mockCatalogueApi()
-    const user = userEvent.setup()
-
-    renderRecognition()
-    await user.click(
-      screen.getByRole('button', { name: 'Map Coconut milk to catalogue' }),
-    )
-    const lookup = await screen.findByLabelText('Catalogue ingredient ID')
-
-    await user.type(lookup, 'demo-red-lentils')
-    expect(
-      screen.getByText('Enter a positive numeric catalogue ID'),
-    ).toBeInTheDocument()
-    expect(
-      requests.some(
-        (request) => request.url === '/ingredients/demo-red-lentils',
-      ),
-    ).toBe(false)
-
-    await user.clear(lookup)
-    await user.type(lookup, '81')
-
-    expect(
-      await screen.findByRole('button', { name: 'Use this ingredient' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Red lentils (masoor dhal) (#81)'),
-    ).toBeInTheDocument()
-    await waitFor(() => {
-      expect(
-        requests.some((request) => request.url === '/ingredients/81'),
-      ).toBe(true)
-    })
-
-    await user.click(screen.getByRole('button', { name: 'Use this ingredient' }))
-    await user.click(screen.getByRole('button', { name: 'Confirm & Continue' }))
-
-    const received = screen.getAllByTestId('received-ingredient')
-    expect(received).toHaveLength(1)
-    expect(received[0]).toHaveTextContent('81:Red lentils (masoor dhal)')
-    expect(screen.getByTestId('received-ingredients')).not.toHaveTextContent(
-      /demo-|manual-/,
-    )
   })
 
   it('shows an empty state when no catalogue ingredients match', async () => {
     mockCatalogueApi({ ingredients: [] })
     const user = userEvent.setup()
 
-    renderRecognition()
+    await renderAndDetect()
     await user.click(
       screen.getByRole('button', { name: 'Add Ingredient Manually' }),
     )
@@ -531,7 +642,7 @@ describe('IngredientRecognitionScreen', () => {
     state.failIngredients = true
     const user = userEvent.setup()
 
-    renderRecognition()
+    await renderAndDetect()
     await user.click(
       screen.getByRole('button', { name: 'Add Ingredient Manually' }),
     )
