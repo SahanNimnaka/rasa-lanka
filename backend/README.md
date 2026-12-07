@@ -98,3 +98,30 @@ The importer retains source provenance, category conflicts, and each original in
 The `data_quality_issues` table stores each audit CSV record, including its file and row, raw entity reference, severity, issue type, description, recommended action, and a resolution status that defaults to `unresolved`. Recipe and ingredient references are linked where they resolve to stable records. Re-imports update source details without resetting a previously changed resolution status. A field name is populated only when the issue identifies one unambiguous field; otherwise it remains `NULL`.
 
 PostgreSQL integration tests are opt-in and require `RASALANKA_TEST_PG_DATABASE` to name an isolated database beginning with `rasalanka_test_`. They migrate only that database. The additive recipe-quantity/label and data-quality migrations must be applied to the target database before committing an import. Review the dry-run report before any explicit commit.
+
+## Admin dashboard API
+
+Every admin route is under `/api/v1/admin` and needs a logged-in user with the `admin` role whose account is active. Others get `401` (not logged in) or `403` (not an admin, or disabled).
+
+To make an admin, register the account normally, then run:
+
+```bash
+php artisan rasalanka:make-admin admin@example.com
+```
+
+| Area | Endpoints |
+|---|---|
+| Who am I | `GET /admin/me` |
+| Recipes | `GET/POST /admin/recipes`, `GET/PUT/DELETE /admin/recipes/{id}`, `POST /admin/recipes/{id}/image` |
+| Ingredients | `GET/POST /admin/ingredients`, `GET/PUT/DELETE /admin/ingredients/{id}`, `POST /admin/ingredients/{id}/image` |
+| Tags | `GET/POST /admin/tags`, `DELETE /admin/tags/{id}` |
+| Users | `GET /admin/users`, `GET /admin/users/{id}`, `PATCH /admin/users/{id}/disable`, `PATCH /admin/users/{id}/enable` |
+| Feedback | `GET /admin/feedback` |
+| Analytics | `GET /admin/analytics/summary`, `GET /admin/analytics/top-ingredients`, `GET /admin/analytics/top-recipes` |
+| Predictions log | `GET /admin/predictions`, `GET /admin/predictions/{id}`, `PATCH /admin/predictions/{id}/flag`, `DELETE /admin/predictions/{id}/flag` |
+
+Users rate a recommended recipe with `POST /api/v1/recommendations/{id}/feedback` (`rating` 1 to 5, optional `comment`).
+
+Uploaded images go to the `public` disk, so run `php artisan storage:link` once so their URLs work.
+
+The `detections`, `detection_items` and `recommendations` tables are filled by the scan feature once the AI service is connected. Until then the predictions, feedback and analytics pages return empty lists.

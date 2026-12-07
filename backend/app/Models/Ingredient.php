@@ -22,6 +22,9 @@ class Ingredient extends Model
         'description',
         'is_detectable',
         'model_class_label',
+        'name_si',
+        'name_ta',
+        'image_path',
     ];
 
     protected function casts(): array
@@ -84,5 +87,10 @@ class Ingredient extends Model
     public function dataQualityIssues(): HasMany
     {
         return $this->hasMany(DataQualityIssue::class);
+    }
+
+    public function detectionItems(): HasMany
+    {
+        return $this->hasMany(DetectionItem::class);
     }
 }

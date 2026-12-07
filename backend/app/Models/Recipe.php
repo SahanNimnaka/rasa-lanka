@@ -37,6 +37,7 @@ class Recipe extends Model
         'time_is_estimated',
         'yield_is_estimated',
         'time_arithmetic_status',
+        'image_path',
     ];
 
     protected function casts(): array
@@ -119,5 +120,15 @@ class Recipe extends Model
     public function recipeViews(): HasMany
     {
         return $this->hasMany(RecipeView::class);
+    }
+
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class, 'recipe_tag')->orderBy('tags.name');
+    }
+
+    public function recommendations(): HasMany
+    {
+        return $this->hasMany(Recommendation::class);
     }
 }

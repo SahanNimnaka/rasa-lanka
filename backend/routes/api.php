@@ -1,5 +1,12 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin\AnalyticsController as AdminAnalyticsController;
+use App\Http\Controllers\Api\V1\Admin\FeedbackController as AdminFeedbackController;
+use App\Http\Controllers\Api\V1\Admin\IngredientController as AdminIngredientController;
+use App\Http\Controllers\Api\V1\Admin\PredictionController as AdminPredictionController;
+use App\Http\Controllers\Api\V1\Admin\RecipeController as AdminRecipeController;
+use App\Http\Controllers\Api\V1\Admin\TagController as AdminTagController;
+use App\Http\Controllers\Api\V1\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\Controller as ApiController;
 use App\Http\Controllers\Api\V1\IngredientCategoryController;
@@ -7,7 +14,10 @@ use App\Http\Controllers\Api\V1\IngredientController;
 use App\Http\Controllers\Api\V1\RecipeCategoryController;
 use App\Http\Controllers\Api\V1\RecipeController;
 use App\Http\Controllers\Api\V1\RecipeHistoryController;
+use App\Http\Controllers\Api\V1\RecommendationFeedbackController;
 use App\Http\Controllers\Api\V1\SavedRecipeController;
+use App\Http\Resources\Api\V1\Admin\AdminUserResource;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->as('v1.')->group(function () {
@@ -45,13 +55,13 @@ Route::prefix('v1')->as('v1.')->group(function () {
             ->middleware('throttle:login')
             ->name('login');
 
-        Route::middleware('auth:sanctum')->group(function () {
+        Route::middleware(['auth:sanctum', 'active'])->group(function () {
             Route::get('/me', [AuthController::class, 'me'])->name('me');
             Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
         });
     });
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/saved-recipes', [SavedRecipeController::class, 'index'])
             ->name('saved-recipes.index');
         Route::post('/saved-recipes', [SavedRecipeController::class, 'store'])
@@ -65,6 +75,49 @@ Route::prefix('v1')->as('v1.')->group(function () {
             ->name('recipe-history.store');
         Route::delete('/recipe-history', [RecipeHistoryController::class, 'destroy'])
             ->name('recipe-history.destroy');
+
+        Route::post('/recommendations/{recommendation}/feedback', [RecommendationFeedbackController::class, 'store'])
+            ->name('recommendations.feedback.store');
+
+        // Admin dashboard: every route below needs a logged-in, active admin.
+        Route::middleware('admin')->prefix('admin')->as('admin.')->group(function () {
+            Route::get('/me', fn (Request $request) => ApiController::success(new AdminUserResource($request->user())))
+                ->name('me');
+
+            Route::get('/recipes', [AdminRecipeController::class, 'index'])->name('recipes.index');
+            Route::post('/recipes', [AdminRecipeController::class, 'store'])->name('recipes.store');
+            Route::get('/recipes/{recipe}', [AdminRecipeController::class, 'show'])->name('recipes.show');
+            Route::put('/recipes/{recipe}', [AdminRecipeController::class, 'update'])->name('recipes.update');
+            Route::delete('/recipes/{recipe}', [AdminRecipeController::class, 'destroy'])->name('recipes.destroy');
+            Route::post('/recipes/{recipe}/image', [AdminRecipeController::class, 'uploadImage'])->name('recipes.image');
+
+            Route::get('/ingredients', [AdminIngredientController::class, 'index'])->name('ingredients.index');
+            Route::post('/ingredients', [AdminIngredientController::class, 'store'])->name('ingredients.store');
+            Route::get('/ingredients/{ingredient}', [AdminIngredientController::class, 'show'])->name('ingredients.show');
+            Route::put('/ingredients/{ingredient}', [AdminIngredientController::class, 'update'])->name('ingredients.update');
+            Route::delete('/ingredients/{ingredient}', [AdminIngredientController::class, 'destroy'])->name('ingredients.destroy');
+            Route::post('/ingredients/{ingredient}/image', [AdminIngredientController::class, 'uploadImage'])->name('ingredients.image');
+
+            Route::get('/tags', [AdminTagController::class, 'index'])->name('tags.index');
+            Route::post('/tags', [AdminTagController::class, 'store'])->name('tags.store');
+            Route::delete('/tags/{tag}', [AdminTagController::class, 'destroy'])->name('tags.destroy');
+
+            Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
+            Route::get('/users/{user}', [AdminUserController::class, 'show'])->name('users.show');
+            Route::patch('/users/{user}/disable', [AdminUserController::class, 'disable'])->name('users.disable');
+            Route::patch('/users/{user}/enable', [AdminUserController::class, 'enable'])->name('users.enable');
+
+            Route::get('/feedback', [AdminFeedbackController::class, 'index'])->name('feedback.index');
+
+            Route::get('/analytics/summary', [AdminAnalyticsController::class, 'summary'])->name('analytics.summary');
+            Route::get('/analytics/top-ingredients', [AdminAnalyticsController::class, 'topIngredients'])->name('analytics.top-ingredients');
+            Route::get('/analytics/top-recipes', [AdminAnalyticsController::class, 'topRecipes'])->name('analytics.top-recipes');
+
+            Route::get('/predictions', [AdminPredictionController::class, 'index'])->name('predictions.index');
+            Route::get('/predictions/{prediction}', [AdminPredictionController::class, 'show'])->name('predictions.show');
+            Route::patch('/predictions/{prediction}/flag', [AdminPredictionController::class, 'flag'])->name('predictions.flag');
+            Route::delete('/predictions/{prediction}/flag', [AdminPredictionController::class, 'unflag'])->name('predictions.unflag');
+        });
     });
 });
 

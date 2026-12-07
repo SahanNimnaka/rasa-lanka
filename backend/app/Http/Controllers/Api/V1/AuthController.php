@@ -37,9 +37,17 @@ class AuthController extends Controller
             );
         }
 
+        $user = Auth::guard('web')->user();
+
+        if (! $user->isActive()) {
+            Auth::guard('web')->logout();
+
+            return self::error('ACCOUNT_DISABLED', 'This account has been disabled.', 403);
+        }
+
         $request->session()->regenerate();
 
-        return self::success(new UserResource(Auth::guard('web')->user()));
+        return self::success(new UserResource($user));
     }
 
     public function me(Request $request): JsonResponse

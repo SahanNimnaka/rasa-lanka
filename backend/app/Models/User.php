@@ -57,12 +57,25 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'role' => 'string',
+            'is_active' => 'boolean',
+            'disabled_at' => 'datetime',
         ];
     }
 
     public function isAdmin(): bool
     {
         return $this->role === self::ROLE_ADMIN;
+    }
+
+    public function isActive(): bool
+    {
+        // A freshly created model has no is_active value until it is reloaded; the column defaults to true.
+        return $this->is_active !== false;
+    }
+
+    public function detections(): HasMany
+    {
+        return $this->hasMany(Detection::class);
     }
 
     public function savedRecipes(): HasMany
